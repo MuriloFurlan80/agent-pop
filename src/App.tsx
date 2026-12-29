@@ -31,6 +31,7 @@ import {
   ImageSpriteLayout,
 } from "./types";
 import { DEFAULT_CONFIG, PROVIDER_DEFAULTS } from "./lib/avatarPresets";
+import { BuiltinMascot } from "./lib/mascotGallery";
 import { GemPopFormat, buildUniversalGemPopPrompt } from "./lib/gemPopPrompt";
 import { prepareImageAndExtractLocalDNA } from "./lib/photoExtractor";
 import {
@@ -610,36 +611,36 @@ export function App() {
     }
   };
 
-  const handleLoadPatamonDemo = async () => {
+  const handleSelectBuiltinMascot = async (mascot: BuiltinMascot) => {
     try {
-      const resp = await fetch("/examples/patamon-agent-pop-2x2.png");
-      if (!resp.ok) throw new Error("Exemplo Patamon não encontrado");
+      const resp = await fetch(mascot.assetUrl);
+      if (!resp.ok) throw new Error(`Mascote ${mascot.name} não encontrado`);
       const blob = await resp.blob();
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Erro lendo exemplo"));
+        reader.onerror = () => reject(new Error("Erro lendo mascote"));
         reader.readAsDataURL(blob);
       });
       setConfig((prev) => ({
         ...prev,
         avatar: {
           ...prev.avatar,
-          name: "Patamon",
+          name: mascot.name,
           renderMode: "image",
-          spriteLayout: "grid-2x2",
+          spriteLayout: mascot.layout,
           removeSolidBg: true,
-          bgThreshold: 38,
-          auraColor: "#f59e0b",
+          bgThreshold: mascot.bgThreshold ?? 38,
+          auraColor: mascot.auraColor,
           referenceImageDataUrl: dataUrl,
-          summary: "Patamon — Folha GEM-POP-v1 2×2 (4 expressões vivas!)",
+          summary: `${mascot.name} — ${mascot.subtitle}`,
         },
       }));
       setAvatarState("happy");
-      showBubble("Patamon 2×2 carregado! Clique nas 4 expressões para testar ✨", 4200);
+      showBubble(`${mascot.name} ativado! (${mascot.subtitle}) ✨`, 4000);
       setTimeout(() => setAvatarState("idle"), 2400);
     } catch (err) {
-      showBubble(`Erro ao carregar exemplo Patamon: ${String(err)}`, 4500);
+      showBubble(`Erro ao carregar ${mascot.name}: ${String(err)}`, 4500);
     }
   };
 
@@ -1178,7 +1179,7 @@ export function App() {
           onChange={setConfig}
           onClose={() => setShowSettings(false)}
           onUploadPhoto={handlePhotoUpload}
-          onLoadPatamonDemo={handleLoadPatamonDemo}
+          onSelectBuiltinMascot={handleSelectBuiltinMascot}
           onGeneratePop={handleGeneratePop}
           onPreviewState={handlePreviewState}
           isModelingPhoto={isModelingPhoto}

@@ -1056,3 +1056,82 @@ body,
 .msg-pop-card {
   margin-top: 6px;
 }
+
+/* Built-in Mascot Pop Gallery */
+.gallery-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mascot-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.mascot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 5px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(30, 41, 59, 0.72);
+  color: #f1f5f9;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.15s, background 0.15s;
+}
+
+.mascot-card:hover {
+  transform: translateY(-2px);
+  border-color: #38bdf8;
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.mascot-card.active {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px #38bdf8, 0 6px 16px rgba(56, 189, 248, 0.25);
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.mascot-thumb-wrap {
+  width: 56px;
+  height: 56px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #ffffff;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mascot-thumb-quad {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 200%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.mascot-thumb-single {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.mascot-card-name {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.mascot-card-sub {
+  font-size: 9.5px;
+  color: #94a3b8;
+}

@@ -199,14 +199,15 @@ export async function processGemPopImage(
   if (detectedLayout === "grid-2x2") {
     const halfW = Math.floor(img.width / 2);
     const halfH = Math.floor(img.height / 2);
-    const trimX = Math.floor(halfW * 0.025);
-    const trimY = Math.floor(halfH * 0.025);
+    // Keep outer edges uncropped (0px) so wide wings/antennae never clip; trim 1% on inner divider only
+    const innerPadX = Math.max(2, Math.floor(halfW * 0.01));
+    const innerPadY = Math.max(2, Math.floor(halfH * 0.01));
 
     const buildCell = (cx: number, cy: number) => {
-      const sx = cx * halfW + trimX;
-      const sy = cy * halfH + trimY;
-      const sw = Math.max(16, halfW - trimX * 2);
-      const sh = Math.max(16, halfH - trimY * 2);
+      const sx = cx === 0 ? 0 : halfW + innerPadX;
+      const sy = cy === 0 ? 0 : halfH + innerPadY;
+      const sw = Math.max(16, halfW - innerPadX);
+      const sh = Math.max(16, halfH - innerPadY);
       const cell = document.createElement("canvas");
       cell.width = sw;
       cell.height = sh;

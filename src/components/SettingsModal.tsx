@@ -31,6 +31,7 @@ import {
   SttProviderKind,
 } from "../types";
 import { AVATAR_PRESETS, PROVIDER_DEFAULTS } from "../lib/avatarPresets";
+import { BUILTIN_MASCOTS, BuiltinMascot } from "../lib/mascotGallery";
 import {
   CharacterBodyType,
   GemPopFormat,
@@ -51,7 +52,7 @@ interface SettingsModalProps {
   onChange: (next: AppConfig) => void;
   onClose: () => void;
   onUploadPhoto: (file: File) => void;
-  onLoadPatamonDemo: () => void;
+  onSelectBuiltinMascot: (mascot: BuiltinMascot) => void;
   onGeneratePop: (prompt: string, useAttachedRef: boolean, format: GemPopFormat) => Promise<void>;
   onPreviewState: (state: AvatarState) => void;
   isModelingPhoto: boolean;
@@ -66,7 +67,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChange,
   onClose,
   onUploadPhoto,
-  onLoadPatamonDemo,
+  onSelectBuiltinMascot,
   onGeneratePop,
   onPreviewState,
   isModelingPhoto,
@@ -586,31 +587,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-              <div className="photo-box">
-                <div className="inline-row">
-                  <label className="upload-btn" style={{ flex: 1 }}>
-                    <Upload size={14} />
-                    {isModelingPhoto
-                      ? "Carregando..."
-                      : "Subir Imagem Pop ou Modelo 3D (.glb)"}
-                    <input
-                      type="file"
-                      accept="image/*,.glb,.gltf"
-                      style={{ display: "none" }}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) onUploadPhoto(f);
-                      }}
-                    />
-                  </label>
-                  <button
-                    className="btn-secondary"
-                    onClick={onLoadPatamonDemo}
-                    title="Testar imediatamente o Patamon 2×2 gerado no padrão GEM-POP-v1!"
-                  >
-                    Patamon 2×2
-                  </button>
+              {/* Built-in 9 Mascots Pop Gallery (1-click switch!) */}
+              <div className="gallery-section">
+                <div className="prompt-gen-title">
+                  Galeria de Mascotes Pop (1 clique para trocar)
                 </div>
+                <div className="mascot-gallery-grid">
+                  {BUILTIN_MASCOTS.map((m) => {
+                    const isActive =
+                      config.avatar.renderMode === "image" &&
+                      config.avatar.name.toLowerCase() === m.name.toLowerCase();
+                    return (
+                      <button
+                        key={m.id}
+                        className={`mascot-card ${isActive ? "active" : ""}`}
+                        onClick={() => onSelectBuiltinMascot(m)}
+                        title={`Ativar ${m.name} (${m.subtitle})`}
+                      >
+                        <div className="mascot-thumb-wrap">
+                          <img
+                            src={m.assetUrl}
+                            alt={m.name}
+                            className={
+                              m.layout === "grid-2x2"
+                                ? "mascot-thumb-quad"
+                                : "mascot-thumb-single"
+                            }
+                          />
+                        </div>
+                        <span className="mascot-card-name">{m.name}</span>
+                        <span className="mascot-card-sub">
+                          {m.layout === "grid-2x2" ? "2×2" : "1 pose"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="photo-box">
+                <label className="upload-btn">
+                  <Upload size={14} />
+                  {isModelingPhoto
+                    ? "Carregando..."
+                    : "Subir outra Imagem Pop ou Modelo 3D (.glb)"}
+                  <input
+                    type="file"
+                    accept="image/*,.glb,.gltf"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) onUploadPhoto(f);
+                    }}
+                  />
+                </label>
 
                 {config.avatar.referenceImageDataUrl && (
                   <div className="ref-preview-row">
