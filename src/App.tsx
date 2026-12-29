@@ -8,7 +8,6 @@ import {
   MessageSquare,
   Rocket,
   ImagePlus,
-  Move,
   Trash2,
   Layers,
   Zap,
@@ -827,21 +826,14 @@ export function App() {
             </div>
           ) : (
             <button
-              className="drag-pill"
+              className="drag-pill clean-name-pill"
               onMouseDown={(e) => {
                 if (e.detail === 1) startWindowDrag();
               }}
               onDoubleClick={() => setEditingName(true)}
-              title="Arraste para mover ou clique duas vezes para renomear"
+              title="Clique duas vezes para renomear o mascote"
             >
-              <Move size={11} />
               <span className="gem-name">{config.avatar.name || "Agent Pop"}</span>
-              <span className={`dot dot-${avatarState}`} />
-              {antigravity.detected && (
-                <span className="agy-mini-badge" title={antigravity.statusLabel}>
-                  <Zap size={9} /> AGY
-                </span>
-              )}
             </button>
           )}
 
@@ -851,8 +843,8 @@ export function App() {
             onClick={() => setShowExtraTools((v) => !v)}
             title={
               showExtraTools
-                ? "Esconder opções extras"
-                : "Mostrar opções (Imagem, 3D, Chat, Minimizar)"
+                ? "Esconder opções"
+                : "Mostrar opções (Antigravity, Imagem, 3D, Chat, Minimizar)"
             }
           >
             {showExtraTools ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -862,6 +854,11 @@ export function App() {
         {/* Collapsible Extra Options Pill (Hidden by default for a super clean mascot!) */}
         {showExtraTools && (
           <div className="bar-actions extra-tools-popover">
+            {antigravity.detected && (
+              <span className="agy-mini-badge" title={antigravity.statusLabel}>
+                <Zap size={9} /> AGY
+              </span>
+            )}
             <label className="icon-btn" title="Subir imagem GEM-POP-v1 ou modelo 3D (.glb)">
               <ImagePlus size={13} />
               <input
