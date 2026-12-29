@@ -73,7 +73,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   onDizzyRef.current = onDizzyTrigger;
   onDragReqRef.current = onRequestWindowDrag;
 
-  // Spring physics + smart Wayland shake-vs-drag detector (runs at 60fps!)
+  // Spring physics + clean click-hold-drag dizzy timer (zero interference with dragging or hover!)
   const phys = useRef({
     swing: 0,
     swingVel: 0,
@@ -85,16 +85,9 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     targetRy: 0,
     lastX: 0,
     lastY: 0,
-    downX: 0,
-    downY: 0,
-    lastDxSign: 0,
-    reversalsDuringDown: 0,
-    shakeScore: 0,
-    rapidTapCount: 0,
-    lastTapAt: 0,
-    windowDragStarted: false,
     hasLast: false,
-    isPointerDown: false,
+    isDraggingWindow: false,
+    dragStartedAt: 0,
     lastWinX: typeof window !== "undefined" ? window.screenX : 0,
     lastWinY: typeof window !== "undefined" ? window.screenY : 0,
   });
@@ -103,12 +96,28 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     if (dizzyRef.current) return;
     dizzyRef.current = true;
     setIsDizzy(true);
-    phys.current.shakeScore = 0;
+    phys.current.jellyVel += 3.2;
+    phys.current.swingVel += (Math.random() > 0.5 ? 1 : -1) * 145;
     onDizzyRef.current?.();
     window.setTimeout(() => {
       dizzyRef.current = false;
       setIsDizzy(false);
     }, 3400);
+  };
+
+  const finishDragCheck = () => {
+    const p = phys.current;
+    if (!p.isDraggingWindow) return;
+    p.isDraggingWindow = false;
+    const heldMs = performance.now() - p.dragStartedAt;
+    if (heldMs >= 1100) {
+      // User held & dragged the mascot continuously -> Dizzy landing (@_@)!
+      triggerDizzy();
+    } else if (heldMs >= 160) {
+      // Short reposition -> cute subtle landing bounce (not dizzy)
+      p.jellyVel += 2.2;
+      p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 65;
+    }
   };
 
   // Living micro-animations:
@@ -251,38 +260,22 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
             const p = phys.current;
             p.swingVel += Math.max(-110, Math.min(110, -dx * 2.8));
             p.jellyVel += Math.max(-2.6, Math.min(2.6, dy * 0.06));
-            // Shaking the actual window rapidly left-right also triggers Dizzy Mode!
-            if (Math.abs(dx) > 12) {
-              const sign = dx > 0 ? 1 : -1;
-              if (p.lastDxSign !== 0 && sign !== p.lastDxSign) {
-                p.shakeScore += 1.6;
-                if (p.shakeScore >= 5.5) {
-                  triggerDizzy();
-                }
-              }
-              p.lastDxSign = sign;
-            }
           }
           lastPos = [x, y];
         });
       });
     }
 
-    const onWindowFocusOrEnter = () => {
-      if (phys.current.isPointerDown) {
-        phys.current.isPointerDown = false;
-        // Playful anime landing wobble when releasing a Wayland window drag!
-        phys.current.jellyVel += 3.6;
-        phys.current.swingVel += (Math.random() > 0.5 ? 1 : -1) * 140;
-      }
-    };
-    window.addEventListener("pointerenter", onWindowFocusOrEnter);
-    window.addEventListener("focus", onWindowFocusOrEnter);
+    // When OS window drag finishes (Wayland/X11/Windows), pointer re-enters or mouseup fires!
+    window.addEventListener("pointerenter", finishDragCheck);
+    window.addEventListener("mouseup", finishDragCheck);
+    window.addEventListener("focus", finishDragCheck);
 
     return () => {
       unlistenMove?.();
-      window.removeEventListener("pointerenter", onWindowFocusOrEnter);
-      window.removeEventListener("focus", onWindowFocusOrEnter);
+      window.removeEventListener("pointerenter", finishDragCheck);
+      window.removeEventListener("mouseup", finishDragCheck);
+      window.removeEventListener("focus", finishDragCheck);
     };
   }, []);
 
@@ -312,44 +305,17 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         p.targetRy = nx * 14;
       }
 
+      if (p.isDraggingWindow) {
+        // Pointer movement inside window means OS drag just ended
+        finishDragCheck();
+      }
+
       if (p.hasLast) {
         const dx = e.clientX - p.lastX;
         const dy = e.clientY - p.lastY;
-        const boost = p.isPointerDown ? 3.8 : 0.65;
-        p.swingVel += Math.max(-62, Math.min(62, dx * boost));
-        p.jellyVel += Math.max(-2.0, Math.min(2.0, -dy * (p.isPointerDown ? 0.07 : 0.015)));
-
-        // Detect side-to-side shaking (both while holding click AND fast hovering!)
-        if (Math.abs(dx) > 6 && el) {
-          const r = el.getBoundingClientRect();
-          const inside =
-            p.isPointerDown ||
-            (e.clientX >= r.left - 35 &&
-              e.clientX <= r.right + 35 &&
-              e.clientY >= r.top - 35 &&
-              e.clientY <= r.bottom + 35);
-          if (inside) {
-            const sign = dx > 0 ? 1 : -1;
-            if (p.lastDxSign !== 0 && sign !== p.lastDxSign) {
-              p.shakeScore += p.isPointerDown ? 2.2 : 1.5;
-              if (p.isPointerDown) p.reversalsDuringDown += 1;
-              if (p.shakeScore >= 4.2) {
-                triggerDizzy();
-              }
-            }
-            p.lastDxSign = sign;
-          }
-        }
-
-        // Smart Wayland Drag Handoff:
-        // If user pulls STEADILY > 44px in one direction (without shaking back-and-forth), move the OS window!
-        if (p.isPointerDown && !p.windowDragStarted && p.reversalsDuringDown === 0) {
-          const distFromDown = Math.hypot(e.clientX - p.downX, e.clientY - p.downY);
-          if (distFromDown > 44) {
-            p.windowDragStarted = true;
-            onDragReqRef.current?.();
-          }
-        }
+        // Gentle reactive sway on hover — NEVER triggers dizzy without clicking & dragging!
+        p.swingVel += Math.max(-28, Math.min(28, dx * 0.35));
+        p.jellyVel += Math.max(-1.0, Math.min(1.0, -dy * 0.01));
       }
       p.lastX = e.clientX;
       p.lastY = e.clientY;
@@ -357,12 +323,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     };
 
     const onMouseUp = () => {
-      const p = phys.current;
-      if (p.isPointerDown) {
-        p.isPointerDown = false;
-        // Elastic release pop!
-        p.jellyVel += 2.2;
-      }
+      finishDragCheck();
     };
 
     window.addEventListener("mousemove", onMouseMove);
@@ -468,9 +429,6 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         baseSquash += Math.sin(t * 10) * 0.08;
       }
 
-      // Decay shake score smoothly when user stops shaking
-      p.shakeScore = Math.max(0, p.shakeScore - dt * 2.4);
-
       // Dizzy wobbly anime spiral sway!
       if (dizzyRef.current) {
         tx += Math.sin(t * 9.5) * 9.0;
@@ -534,31 +492,12 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
     const p = phys.current;
-    p.isPointerDown = true;
-    p.windowDragStarted = false;
-    p.reversalsDuringDown = 0;
-    p.downX = e.clientX;
-    p.downY = e.clientY;
-    p.lastX = e.clientX;
-    p.lastY = e.clientY;
-    p.hasLast = true;
-
-    // Instant squishy anime poke/grab impulse!
-    p.jellyVel -= 3.6;
-    p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 115;
-
-    // Rapid 3-click poke also makes the mascot dizzy immediately!
-    const now = performance.now();
-    if (now - p.lastTapAt < 650) {
-      p.rapidTapCount += 1;
-      if (p.rapidTapCount >= 3) {
-        p.rapidTapCount = 0;
-        triggerDizzy();
-      }
-    } else {
-      p.rapidTapCount = 1;
-    }
-    p.lastTapAt = now;
+    p.isDraggingWindow = true;
+    p.dragStartedAt = performance.now();
+    // Instant squishy grab feedback + IMMEDIATE native OS drag across all monitors!
+    p.jellyVel -= 2.8;
+    p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 75;
+    onDragReqRef.current?.();
   };
 
   return (
