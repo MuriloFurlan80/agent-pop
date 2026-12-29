@@ -17,6 +17,8 @@ import {
   Copy,
   Check,
   X,
+  ChevronRight,
+  ChevronDown,
 } from "lucide-react";
 import { PopAvatar } from "./components/PopAvatar";
 import { ImagePopAvatar } from "./components/ImagePopAvatar";
@@ -73,6 +75,7 @@ export function App() {
     name: string;
   } | null>(null);
   const [editingName, setEditingName] = useState(false);
+  const [showExtraTools, setShowExtraTools] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [highlightSettings, setHighlightSettings] = useState(false);
   const [speechBubble, setSpeechBubble] = useState<string>("");
@@ -154,11 +157,14 @@ export function App() {
                 }
               : { ...DEFAULT_CONFIG.ide, ...loaded.ide };
 
-          // Migrate old default "Gem" name to "Agent Pop"
+          // Migrate old default "Gem" or "Dragão Dev" names cleanly
+          const rawName = loaded.avatar?.name?.trim() || "";
           const migratedName =
-            !loaded.avatar?.name || loaded.avatar.name.trim() === "Gem"
+            !rawName || rawName === "Gem"
               ? "Agent Pop"
-              : loaded.avatar.name;
+              : rawName === "Dragão Dev"
+              ? "Indros"
+              : rawName;
 
           setConfig({
             ...DEFAULT_CONFIG,
@@ -629,6 +635,7 @@ export function App() {
           name: mascot.name,
           renderMode: "image",
           spriteLayout: mascot.layout,
+          motionProfile: mascot.motionProfile,
           removeSolidBg: true,
           bgThreshold: mascot.bgThreshold ?? 38,
           auraColor: mascot.auraColor,
@@ -796,100 +803,125 @@ export function App() {
         }
       }}
     >
-      {/* Compact Top Drag, Renameable Name Pill & Window Controls */}
-      <div className="floating-bar">
-        {editingName ? (
-          <div className="drag-pill editing-name-pill">
-            <input
-              autoFocus
-              className="inline-name-input"
-              value={config.avatar.name}
-              onChange={(e) =>
-                setConfig((p) => ({
-                  ...p,
-                  avatar: { ...p.avatar, name: e.target.value },
-                }))
-              }
-              onBlur={() => setEditingName(false)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === "Escape") setEditingName(false);
-              }}
-            />
-          </div>
-        ) : (
-          <button
-            className="drag-pill"
-            onMouseDown={(e) => {
-              if (e.detail === 1) startWindowDrag();
-            }}
-            onDoubleClick={() => setEditingName(true)}
-            title="Arraste para mover ou clique duas vezes para renomear o boneco"
-          >
-            <Move size={11} />
-            <span className="gem-name">{config.avatar.name || "Agent Pop"}</span>
-            <span className={`dot dot-${avatarState}`} />
-            {antigravity.detected && (
-              <span className="agy-mini-badge" title={antigravity.statusLabel}>
-                <Zap size={10} /> AGY
-              </span>
-            )}
-          </button>
-        )}
-
-        <div className="bar-actions">
-          <label className="icon-btn" title="Subir imagem GEM-POP-v1 ou modelo 3D (.glb)">
-            <ImagePlus size={13} />
-            <input
-              type="file"
-              accept="image/*,.glb,.gltf"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) handlePhotoUpload(f);
-              }}
-            />
-          </label>
-
-          {(config.avatar.referenceImageDataUrl || config.avatar.glbDataUrl) && (
-            <button
-              className="icon-btn"
-              onClick={() =>
-                setConfig((p) => {
-                  const modes: Array<"3d" | "image" | "glb"> = ["3d"];
-                  if (p.avatar.referenceImageDataUrl) modes.push("image");
-                  if (p.avatar.glbDataUrl) modes.push("glb");
-                  const idx = modes.indexOf(p.avatar.renderMode || "3d");
-                  const nextMode = modes[(idx + 1) % modes.length];
-                  return {
+      {/* Ultra-Clean Centered Name Pill + Collapsible Chevron Tools Menu */}
+      <div className="floating-bar centered-bar">
+        <div className="center-name-group">
+          {editingName ? (
+            <div className="drag-pill editing-name-pill">
+              <input
+                autoFocus
+                className="inline-name-input"
+                value={config.avatar.name}
+                onChange={(e) =>
+                  setConfig((p) => ({
                     ...p,
-                    avatar: { ...p.avatar, renderMode: nextMode },
-                  };
-                })
-              }
-              title="Alternar modo do boneco (Imagem / 3D Pop / GLB)"
+                    avatar: { ...p.avatar, name: e.target.value },
+                  }))
+                }
+                onBlur={() => setEditingName(false)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === "Escape") setEditingName(false);
+                }}
+              />
+            </div>
+          ) : (
+            <button
+              className="drag-pill"
+              onMouseDown={(e) => {
+                if (e.detail === 1) startWindowDrag();
+              }}
+              onDoubleClick={() => setEditingName(true)}
+              title="Arraste para mover ou clique duas vezes para renomear"
             >
-              <Layers size={13} />
+              <Move size={11} />
+              <span className="gem-name">{config.avatar.name || "Agent Pop"}</span>
+              <span className={`dot dot-${avatarState}`} />
+              {antigravity.detected && (
+                <span className="agy-mini-badge" title={antigravity.statusLabel}>
+                  <Zap size={9} /> AGY
+                </span>
+              )}
             </button>
           )}
 
+          {/* Discrete Chevron Arrow beside the name to expand/collapse extra tools */}
           <button
-            className={`icon-btn ${!config.compactMode ? "active-chat-btn" : ""}`}
-            onClick={() =>
-              setConfig((p) => ({ ...p, compactMode: !p.compactMode }))
+            className={`chevron-toggle-btn ${showExtraTools ? "open" : ""}`}
+            onClick={() => setShowExtraTools((v) => !v)}
+            title={
+              showExtraTools
+                ? "Esconder opções extras"
+                : "Mostrar opções (Imagem, 3D, Chat, Minimizar)"
             }
-            title={config.compactMode ? "Abrir chat" : "Recolher chat"}
           >
-            <MessageSquare size={13} />
-          </button>
-
-          <button
-            className="icon-btn minimize-win-btn"
-            onClick={() => minimizeMainWindow()}
-            title="Minimizar janela do Agent Pop"
-          >
-            <Minus size={14} />
+            {showExtraTools ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
         </div>
+
+        {/* Collapsible Extra Options Pill (Hidden by default for a super clean mascot!) */}
+        {showExtraTools && (
+          <div className="bar-actions extra-tools-popover">
+            <label className="icon-btn" title="Subir imagem GEM-POP-v1 ou modelo 3D (.glb)">
+              <ImagePlus size={13} />
+              <input
+                type="file"
+                accept="image/*,.glb,.gltf"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    handlePhotoUpload(f);
+                    setShowExtraTools(false);
+                  }
+                }}
+              />
+            </label>
+
+            {(config.avatar.referenceImageDataUrl || config.avatar.glbDataUrl) && (
+              <button
+                className="icon-btn"
+                onClick={() =>
+                  setConfig((p) => {
+                    const modes: Array<"3d" | "image" | "glb"> = ["3d"];
+                    if (p.avatar.referenceImageDataUrl) modes.push("image");
+                    if (p.avatar.glbDataUrl) modes.push("glb");
+                    const idx = modes.indexOf(p.avatar.renderMode || "3d");
+                    const nextMode = modes[(idx + 1) % modes.length];
+                    return {
+                      ...p,
+                      avatar: { ...p.avatar, renderMode: nextMode },
+                    };
+                  })
+                }
+                title="Alternar modo do boneco (Imagem / 3D Pop / GLB)"
+              >
+                <Layers size={13} />
+              </button>
+            )}
+
+            <button
+              className={`icon-btn ${!config.compactMode ? "active-chat-btn" : ""}`}
+              onClick={() => {
+                setConfig((p) => ({ ...p, compactMode: !p.compactMode }));
+                setShowExtraTools(false);
+              }}
+              title={config.compactMode ? "Abrir chat" : "Recolher chat"}
+            >
+              <MessageSquare size={13} />
+            </button>
+
+            <button
+              className="icon-btn minimize-win-btn"
+              onClick={() => {
+                setShowExtraTools(false);
+                minimizeMainWindow();
+              }}
+              title="Minimizar janela do Agent Pop"
+            >
+              <Minus size={14} />
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Speech Bubble */}
@@ -909,10 +941,11 @@ export function App() {
           data-tauri-drag-region
           onMouseDown={(e) => {
             if (e.button === 0) {
+              e.preventDefault();
+              window.getSelection()?.removeAllRanges();
               startWindowDrag();
             }
           }}
-          title="Clique e arraste o boneco para qualquer monitor!"
         >
           {useGlbAvatar ? (
             <GlbAvatar

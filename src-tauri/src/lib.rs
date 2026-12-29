@@ -165,13 +165,22 @@ pub fn run() {
                 .build(),
         )
         .on_window_event(|window, event| {
-            // Always keep Gem above all windows across monitors unless the user explicitly minimizes it
-            if let WindowEvent::Focused(_) | WindowEvent::Moved(_) | WindowEvent::Resized(_) = event
-            {
-                if !window.is_minimized().unwrap_or(false) {
-                    let _ = window.set_always_on_top(true);
-                    let _ = window.set_visible_on_all_workspaces(true);
+            // Always keep Agent Pop above all windows across monitors unless the user explicitly minimizes it
+            match event {
+                WindowEvent::Moved(pos) => {
+                    if !window.is_minimized().unwrap_or(false) {
+                        let _ = window.set_always_on_top(true);
+                        let _ = window.set_visible_on_all_workspaces(true);
+                        let _ = window.emit("gem:window-moved", (pos.x, pos.y));
+                    }
                 }
+                WindowEvent::Focused(_) | WindowEvent::Resized(_) => {
+                    if !window.is_minimized().unwrap_or(false) {
+                        let _ = window.set_always_on_top(true);
+                        let _ = window.set_visible_on_all_workspaces(true);
+                    }
+                }
+                _ => {}
             }
         })
         .setup(|app| {

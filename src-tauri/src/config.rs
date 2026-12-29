@@ -11,6 +11,8 @@ pub struct AvatarDNA {
     #[serde(default)]
     pub sprite_layout: Option<String>,
     #[serde(default)]
+    pub motion_profile: Option<String>,
+    #[serde(default)]
     pub remove_solid_bg: Option<bool>,
     #[serde(default)]
     pub bg_threshold: Option<u32>,

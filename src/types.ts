@@ -8,6 +8,7 @@ export type AvatarState =
 
 export type AvatarRenderMode = "3d" | "image" | "glb";
 export type ImageSpriteLayout = "auto" | "single" | "grid-2x2";
+export type MotionProfile = "winged" | "biped" | "quadruped" | "bouncy";
 
 export type HairStyle =
   | "gem-crystal"
@@ -39,6 +40,7 @@ export interface AvatarDNA {
   name: string;
   renderMode?: AvatarRenderMode;
   spriteLayout?: ImageSpriteLayout;
+  motionProfile?: MotionProfile;
   removeSolidBg?: boolean;
   bgThreshold?: number;
   skinColor: string;

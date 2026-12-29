@@ -112,15 +112,23 @@ export function removeSolidBackgroundFromCanvas(
   let head = 0;
   let tail = 0;
 
-  const pushIfMatch = (x: number, y: number) => {
+  const pushIfMatch = (x: number, y: number, prevIdx = -1) => {
     const p = y * w + x;
     if (visited[p]) return;
     const idx = p * 4;
     const dist = Math.hypot(d[idx] - br, d[idx + 1] - bg, d[idx + 2] - bb);
-    if (dist <= threshold) {
-      visited[p] = 1;
-      queue[tail++] = p;
+    if (dist > threshold) return;
+    // Edge-gradient guard: stop flood-fill from bleeding across subtle 3D outlines on white characters (like Calumon!)
+    if (prevIdx >= 0) {
+      const step = Math.hypot(
+        d[idx] - d[prevIdx],
+        d[idx + 1] - d[prevIdx + 1],
+        d[idx + 2] - d[prevIdx + 2]
+      );
+      if (step > 14) return;
     }
+    visited[p] = 1;
+    queue[tail++] = p;
   };
 
   // Seed flood-fill from all 4 outer edges
@@ -140,10 +148,10 @@ export function removeSolidBackgroundFromCanvas(
 
     const x = p % w;
     const y = (p - x) / w;
-    if (x > 0) pushIfMatch(x - 1, y);
-    if (x + 1 < w) pushIfMatch(x + 1, y);
-    if (y > 0) pushIfMatch(x, y - 1);
-    if (y + 1 < h) pushIfMatch(x, y + 1);
+    if (x > 0) pushIfMatch(x - 1, y, idx);
+    if (x + 1 < w) pushIfMatch(x + 1, y, idx);
+    if (y > 0) pushIfMatch(x, y - 1, idx);
+    if (y + 1 < h) pushIfMatch(x, y + 1, idx);
   }
 
   // Soft anti-alias feathering on pixels adjacent to cut background
