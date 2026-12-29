@@ -1,0 +1,158 @@
+export type AvatarState =
+  | "idle"
+  | "listening"
+  | "thinking"
+  | "speaking"
+  | "executing"
+  | "happy";
+
+export type AvatarRenderMode = "3d" | "image";
+export type ImageSpriteLayout = "auto" | "single" | "grid-2x2";
+
+export type HairStyle =
+  | "gem-crystal"
+  | "spiky"
+  | "bob"
+  | "long"
+  | "curly"
+  | "ponytail"
+  | "messy"
+  | "bald";
+
+export type EyeStyle = "pop" | "happy" | "cat" | "star";
+
+export type OutfitStyle = "hoodie" | "jacket" | "tshirt" | "cape";
+
+export type EyewearStyle = "none" | "round-glasses" | "square-glasses" | "visor";
+
+export type HeadwearStyle =
+  | "none"
+  | "headphones"
+  | "cat-ears"
+  | "beanie"
+  | "cap"
+  | "halo"
+  | "crown"
+  | "gem-horns";
+
+export interface AvatarDNA {
+  name: string;
+  renderMode?: AvatarRenderMode;
+  spriteLayout?: ImageSpriteLayout;
+  removeSolidBg?: boolean;
+  bgThreshold?: number;
+  skinColor: string;
+  hairStyle: HairStyle;
+  hairColor: string;
+  eyeColor: string;
+  eyeStyle: EyeStyle;
+  blushColor: string;
+  outfitStyle: OutfitStyle;
+  outfitPrimary: string;
+  outfitSecondary: string;
+  shoesColor: string;
+  eyewear: EyewearStyle;
+  eyewearColor: string;
+  headwear: HeadwearStyle;
+  headwearColor: string;
+  auraColor: string;
+  gemAccentColor: string;
+  summary?: string;
+  referenceImageDataUrl?: string;
+  showReferenceBadge?: boolean;
+}
+
+export type ProviderKind =
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "ollama"
+  | "custom";
+
+export interface AiProviderConfig {
+  provider: ProviderKind;
+  apiKey: string;
+  model: string;
+  baseUrl: string;
+  systemPrompt: string;
+}
+
+export type IdeTargetKind =
+  | "none"
+  | "antigravity"
+  | "vscode"
+  | "cursor"
+  | "claude-cli"
+  | "codex-cli"
+  | "gemini-cli"
+  | "custom-cli";
+
+export interface IdeConfig {
+  target: IdeTargetKind;
+  autoDispatch: boolean;
+  projectDir: string;
+  customCommand: string;
+  copyPromptToClipboard: boolean;
+}
+
+export type SttProviderKind = "auto" | "gemini" | "openai" | "whisper-api";
+
+export interface AudioConfig {
+  micDevice: string;
+  autoSendVoice: boolean;
+  sttProvider: SttProviderKind;
+  sttApiKey: string;
+  sttModel: string;
+  sttBaseUrl: string;
+}
+
+export interface MicDevice {
+  id: string;
+  label: string;
+  isDefault: boolean;
+}
+
+export interface TranscriptionResult {
+  text: string;
+  durationSec: number;
+  peakLevel: number;
+}
+
+export interface MicTestResult {
+  ok: boolean;
+  peakLevel: number;
+  message: string;
+}
+
+export interface AppConfig {
+  ai: AiProviderConfig;
+  ide: IdeConfig;
+  audio: AudioConfig;
+  avatar: AvatarDNA;
+  shortcut: string;
+  alwaysOnTop: boolean;
+  autoListenVoiceOnShortcut: boolean;
+  compactMode: boolean;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: "user" | "assistant" | "system";
+  content: string;
+  timestamp: number;
+  ideResult?: string;
+}
+
+export interface IdeDispatchResult {
+  success: boolean;
+  summary: string;
+  output?: string;
+  copiedToClipboard: boolean;
+}
+
+export interface AntigravityStatus {
+  detected: boolean;
+  running: boolean;
+  binaryPath?: string | null;
+  statusLabel: string;
+}

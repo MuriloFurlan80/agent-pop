@@ -1,0 +1,203 @@
+import { AppConfig, AvatarDNA, ProviderKind } from "../types";
+
+export const DEFAULT_AVATAR: AvatarDNA = {
+  name: "Agent Pop",
+  renderMode: "3d",
+  spriteLayout: "auto",
+  removeSolidBg: true,
+  bgThreshold: 38,
+  skinColor: "#ffe0cc",
+  hairStyle: "gem-crystal",
+  hairColor: "#5b6cf9",
+  eyeColor: "#141624",
+  eyeStyle: "pop",
+  blushColor: "#ff85b3",
+  outfitStyle: "hoodie",
+  outfitPrimary: "#3b82f6",
+  outfitSecondary: "#a855f7",
+  shoesColor: "#1e293b",
+  eyewear: "none",
+  eyewearColor: "#38bdf8",
+  headwear: "headphones",
+  headwearColor: "#38bdf8",
+  auraColor: "#38bdf8",
+  gemAccentColor: "#67e8f9",
+  summary: "Gem original — assistente Pop futurista com fones neon",
+  showReferenceBadge: false,
+};
+
+export const AVATAR_PRESETS: Record<string, AvatarDNA> = {
+  gem: DEFAULT_AVATAR,
+  cyberDev: {
+    name: "Gem Cyber",
+    renderMode: "3d",
+    spriteLayout: "single",
+    removeSolidBg: true,
+    bgThreshold: 38,
+    skinColor: "#f5d0b5",
+    hairStyle: "spiky",
+    hairColor: "#0ea5e9",
+    eyeColor: "#0f172a",
+    eyeStyle: "pop",
+    blushColor: "#f472b6",
+    outfitStyle: "jacket",
+    outfitPrimary: "#1e1b4b",
+    outfitSecondary: "#22d3ee",
+    shoesColor: "#0f172a",
+    eyewear: "visor",
+    eyewearColor: "#22d3ee",
+    headwear: "gem-horns",
+    headwearColor: "#c084fc",
+    auraColor: "#22d3ee",
+    gemAccentColor: "#a855f7",
+    summary: "Visual Cyber Dev com visor holográfico",
+    showReferenceBadge: false,
+  },
+  nekoCozy: {
+    name: "Gem Neko",
+    renderMode: "3d",
+    spriteLayout: "single",
+    removeSolidBg: true,
+    bgThreshold: 38,
+    skinColor: "#ffebd8",
+    hairStyle: "bob",
+    hairColor: "#f472b6",
+    eyeColor: "#1e1b4b",
+    eyeStyle: "cat",
+    blushColor: "#fb7185",
+    outfitStyle: "hoodie",
+    outfitPrimary: "#ec4899",
+    outfitSecondary: "#fde047",
+    shoesColor: "#312e81",
+    eyewear: "round-glasses",
+    eyewearColor: "#fbbf24",
+    headwear: "cat-ears",
+    headwearColor: "#f472b6",
+    auraColor: "#f472b6",
+    gemAccentColor: "#fde047",
+    summary: "Estilo Neko Pop fofo com óculos redondos",
+    showReferenceBadge: false,
+  },
+  heroCape: {
+    name: "Gem Hero",
+    renderMode: "3d",
+    spriteLayout: "single",
+    removeSolidBg: true,
+    bgThreshold: 38,
+    skinColor: "#e6b89c",
+    hairStyle: "messy",
+    hairColor: "#1f2937",
+    eyeColor: "#111827",
+    eyeStyle: "star",
+    blushColor: "#fb923c",
+    outfitStyle: "cape",
+    outfitPrimary: "#6366f1",
+    outfitSecondary: "#f59e0b",
+    shoesColor: "#dc2626",
+    eyewear: "none",
+    eyewearColor: "#f59e0b",
+    headwear: "crown",
+    headwearColor: "#fbbf24",
+    auraColor: "#fbbf24",
+    gemAccentColor: "#38bdf8",
+    summary: "Mini herói Pop com capa e coroa dourada",
+    showReferenceBadge: false,
+  },
+};
+
+export const PROVIDER_DEFAULTS: Record<
+  ProviderKind,
+  { label: string; model: string; baseUrl: string; placeholderKey: string; needsKey: boolean }
+> = {
+  gemini: {
+    label: "Google Gemini",
+    model: "gemini-2.5-flash",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    placeholderKey: "AIza...",
+    needsKey: true,
+  },
+  openai: {
+    label: "OpenAI (GPT / Codex)",
+    model: "gpt-4o-mini",
+    baseUrl: "https://api.openai.com/v1",
+    placeholderKey: "sk-...",
+    needsKey: true,
+  },
+  anthropic: {
+    label: "Anthropic (Claude)",
+    model: "claude-3-5-sonnet-latest",
+    baseUrl: "https://api.anthropic.com/v1",
+    placeholderKey: "sk-ant-...",
+    needsKey: true,
+  },
+  ollama: {
+    label: "Ollama (Local)",
+    model: "llama3.2",
+    baseUrl: "http://127.0.0.1:11434",
+    placeholderKey: "(opcional para local)",
+    needsKey: false,
+  },
+  custom: {
+    label: "OpenAI-Compatible (OpenRouter, Groq, LM Studio...)",
+    model: "openai/gpt-4o-mini",
+    baseUrl: "https://openrouter.ai/api/v1",
+    placeholderKey: "sk-or-...",
+    needsKey: false,
+  },
+};
+
+export const DEFAULT_CONFIG: AppConfig = {
+  ai: {
+    provider: "gemini",
+    apiKey: "",
+    model: PROVIDER_DEFAULTS.gemini.model,
+    baseUrl: PROVIDER_DEFAULTS.gemini.baseUrl,
+    systemPrompt:
+      "Você é o Agent Pop, um assistente virtual carismático em formato de boneco Pop 3D que vive na área de trabalho do usuário. Seja prestativo, direto, amigável e conciso em português do Brasil.",
+  },
+  ide: {
+    target: "antigravity",
+    autoDispatch: true,
+    projectDir: "",
+    customCommand: "",
+    copyPromptToClipboard: true,
+  },
+  audio: {
+    micDevice: "",
+    autoSendVoice: true,
+    sttProvider: "auto",
+    sttApiKey: "",
+    sttModel: "",
+    sttBaseUrl: "",
+  },
+  avatar: DEFAULT_AVATAR,
+  shortcut: "CommandOrControl+Shift+G",
+  alwaysOnTop: true,
+  autoListenVoiceOnShortcut: false,
+  compactMode: true,
+};
+
+export function buildGemSinglePrompt(characterIdea: string): string {
+  const idea = characterIdea.trim() || "um desenvolvedor fofo com fones neon e moletom";
+  return [
+    `Crie um boneco colecionável 3D fofo estilo Funko Pop / Chibi de corpo inteiro de ${idea}.`,
+    "PADRÃO GEM-AVATAR-SINGLE:",
+    "- Proporção chibi cabeçuda (cabeça grande fofa, corpo pequeno, olhos grandes expressivos).",
+    "- Personagem centralizado de frente, corpo inteiro visível dos pés à cabeça, sem cortar nenhuma parte nas bordas.",
+    "- Fundo 100% sólido branco puro (#FFFFFF), liso, sem sombras no chão, sem texto e sem moldura.",
+    "- Renderização 3D estilo vinil fosco suave, iluminação de estúdio limpa, formato quadrado 1024x1024.",
+  ].join("\n");
+}
+
+export function buildGemGridPrompt(characterIdea: string): string {
+  const idea = characterIdea.trim() || "um desenvolvedor fofo com fones neon e moletom";
+  return [
+    `Crie uma folha de sprites 2x2 (grade exatamente 2 colunas por 2 linhas, 1024x1024) com o MESMO boneco colecionável 3D estilo Funko Pop / Chibi de corpo inteiro de ${idea}.`,
+    "PADRÃO GEM-AVATAR-GRID-2X2 (4 quadrantes iguais, sem linhas divisórias, sem texto, fundo 100% sólido branco puro #FFFFFF):",
+    "- Quadrante superior esquerdo (IDLE): parado de frente, sorriso leve simpático.",
+    "- Quadrante superior direito (LISTENING): expressão atenta e curiosa, inclinado levemente ouvindo.",
+    "- Quadrante inferior esquerdo (THINKING/CODING): pensando ou digitando em um mini holograma flutuante.",
+    "- Quadrante inferior direito (SPEAKING/HAPPY): falando animado com boca aberta sorrindo e mão acenando.",
+    "Regras obrigatórias: exatamente o mesmo personagem, roupas e cores nos 4 quadrantes; cada boneco centralizado dentro do seu quadrante sem encostar nas bordas; sem sombras no chão; sem texto ou rótulos.",
+  ].join("\n");
+}

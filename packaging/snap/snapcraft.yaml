@@ -1,0 +1,128 @@
+# Snapcraft manifest (core24) para Ubuntu Software / Snap Store
+# Uso local:
+#   cp packaging/snap/snapcraft.yaml snap/snapcraft.yaml
+#   snapcraft pack --use-lxd
+#
+# Atenção (Confinamento Strict):
+#   - `audio-record` NÃO é auto-conectado por padrão na Snap Store.
+#     O usuário pode habilitar manualmente com:
+#       sudo snap connect agent-pop:audio-record
+#     Ou o mantenedor pode solicitar auto-connect no fórum oficial (forum.snapcraft.io).
+#   - Dentro de confinamento strict, o app não executa binários arbitrários do host
+#     (ex.: `code`, `cursor`, `claude`). A integração recomendada em Snap strict é
+#     via área de transferência, URIs registradas via portal (xdg-open) ou servidor local.
+
+name: agent-pop
+base: core24
+version: '0.1.0'
+title: Gem
+summary: Assistente virtual 3D Pop multi-IA com ponte para IDEs
+description: |
+  Gem é um companheiro virtual flutuante estilo Pop/Chibi em 3D (Three.js)
+  construído com Tauri v2 (Rust + React/TypeScript).
+
+  Principais recursos:
+  - Avatar 3D interativo com suporte a modelagem a partir de imagem.
+  - Suporte multi-IA: Google Gemini, OpenAI, Anthropic Claude, Ollama local e
+    endpoints compatíveis com OpenAI.
+  - Entrada por voz com captura de áudio em memória (sem gravação temporária em disco).
+  - Ponte de produtividade para IDEs e fluxos de desenvolvimento.
+
+grade: stable
+confinement: strict
+license: MIT
+icon: src-tauri/icons/128x128@2x.png
+
+platforms:
+  amd64:
+    build-on: [amd64]
+    build-for: [amd64]
+
+apps:
+  agent-pop:
+    command: usr/bin/agent-pop
+    desktop: usr/share/applications/agent-pop.desktop
+    extensions:
+      - gnome
+    environment:
+      # Garante uso de XDG Desktop Portals (Wayland/Flatpak/Snap)
+      GTK_USE_PORTAL: "1"
+      # Fallback seguro para renderização WebGL/WebKitGTK em alguns drivers Mesa/NVIDIA
+      # Remova ou ajuste para "0" caso queira forçar aceleração DMA-BUF nativa
+      WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+    # Princípio do menor privilégio: apenas os plugs estritamente necessários
+    plugs:
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+      - network
+      - audio-record
+      - home
+      # Futuro (quando migrar API keys de config.json para libsecret/OS Keyring):
+      # - password-manager-service
+
+parts:
+  agent-pop:
+    plugin: nil
+    source: .
+    build-snaps:
+      - node/20/stable
+      - rustup/latest/stable
+    build-packages:
+      - build-essential
+      - ca-certificates
+      - curl
+      - file
+      - libayatana-appindicator3-dev
+      - libgtk-3-dev
+      - librsvg2-dev
+      - libssl-dev
+      - libwebkit2gtk-4.1-dev
+      - patchelf
+      - pkg-config
+    stage-packages:
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0
+      - libayatana-appindicator3-1
+      # Utilitários de áudio para captura via PipeWire/PulseAudio/ALSA dentro do snap
+      - pipewire-bin
+      - pulseaudio-utils
+      - alsa-utils
+    override-build: |
+      set -euo pipefail
+
+      # Configura toolchain Rust estável via rustup build-snap
+      rustup default stable
+      export PATH="$HOME/.cargo/bin:$PATH"
+
+      # Instala dependências frontend de forma determinística
+      npm ci
+
+      # Compila o binário Tauri v2 sem empacotamento externo (.deb/.rpm)
+      npm run tauri build -- --no-bundle
+
+      # Instala binário principal
+      install -Dm755 "src-tauri/target/release/agent-pop" \
+        "$CRAFT_PART_INSTALL/usr/bin/agent-pop"
+
+      # Instala ícones hicolor (32x32, 128x128 e 256x256)
+      install -Dm644 "src-tauri/icons/32x32.png" \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/32x32/apps/agent-pop.png"
+      install -Dm644 "src-tauri/icons/128x128.png" \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/128x128/apps/agent-pop.png"
+      install -Dm644 "src-tauri/icons/128x128@2x.png" \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/256x256/apps/agent-pop.png"
+
+      # Instala e ajusta arquivo .desktop para apontar para o ícone empacotado
+      install -Dm644 "packaging/linux/agent-pop.desktop" \
+        "$CRAFT_PART_INSTALL/usr/share/applications/agent-pop.desktop"
+      sed -i 's|^Icon=.*|Icon=/usr/share/icons/hicolor/256x256/apps/agent-pop.png|' \
+        "$CRAFT_PART_INSTALL/usr/share/applications/agent-pop.desktop"
+
+      # Instala licença se presente no repositório
+      if [ -f "LICENSE" ]; then
+        install -Dm644 "LICENSE" \
+          "$CRAFT_PART_INSTALL/usr/share/doc/agent-pop/LICENSE"
+      fi

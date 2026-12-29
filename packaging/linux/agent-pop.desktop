@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Agent Pop
+Comment=Assistente virtual 3D Pop multi-IA com ponte para IDEs
+Exec=agent-pop
+Icon=agent-pop
+Terminal=false
+Type=Application
+Categories=Development;
+Keywords=AI;AgentPop;Gemini;Claude;Codex;Ollama;IDE;Assistant;

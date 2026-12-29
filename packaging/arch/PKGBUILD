@@ -1,0 +1,113 @@
+# Maintainer: Murilo <maintainer@example.com>
+pkgname=agent-pop
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Agent Pop — Assistente virtual 3D Pop/Chibi multi-IA com ponte para IDEs"
+arch=('x86_64' 'aarch64')
+# Substitua OWNER pelo seu usuário/organização oficial no GitHub antes de enviar ao AUR
+url="https://github.com/OWNER/agent-pop"
+license=('MIT')
+depends=(
+  'webkit2gtk-4.1'
+  'gtk3'
+  'libayatana-appindicator'
+  'hicolor-icon-theme'
+)
+makedepends=(
+  'nodejs'
+  'npm'
+  'rust'
+  'cargo'
+  'pkgconf'
+)
+optdepends=(
+  'pipewire: captura nativa de microfone via pw-record (recomendado)'
+  'libpulse: listagem de dispositivos de microfone via pactl'
+  'alsa-utils: fallback de gravação de áudio via arecord'
+  'libsecret: suporte ao cofre de chaves do sistema (GNOME Keyring / KWallet)'
+)
+# Evita conflitos de LTO do makepkg com crates Rust/WebKitGTK no Arch Linux
+options=('!lto')
+
+# Estrutura oficial para submissão no AUR (tarball de release versionada).
+# Antes de publicar no AUR:
+#   1. Crie a tag v0.1.0 no GitHub.
+#   2. Atualize o hash real executando: updpkgsums  (ou makepkg -g >> PKGBUILD)
+#   3. NUNCA envie 'SKIP' para pacotes estáveis (não -git) no AUR!
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+sha256sums=('REPLACE_WITH_REAL_SHA256_USING_UPDPKGSUMS')
+
+# Dica para build local direto deste repositório (antes de publicar tag no GitHub):
+#   Comente `source` e `sha256sums` acima e rode `makepkg -si` ajustando _srcdir="$startdir/../..".
+
+_get_srcdir() {
+  if [[ -d "$srcdir/${pkgname}-${pkgver}" ]]; then
+    echo "$srcdir/${pkgname}-${pkgver}"
+  else
+    echo "$startdir/../.."
+  fi
+}
+
+prepare() {
+  cd "$(_get_srcdir)"
+  npm ci
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$(_get_srcdir)"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=src-tauri/target
+  npm run tauri build -- --no-bundle
+}
+
+package() {
+  cd "$(_get_srcdir)"
+
+  install -Dm755 "src-tauri/target/release/agent-pop" \
+    "$pkgdir/usr/bin/agent-pop"
+
+  # Ícones hicolor em múltiplas resoluções
+  install -Dm644 "src-tauri/icons/32x32.png" \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/agent-pop.png"
+  install -Dm644 "src-tauri/icons/128x128.png" \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/agent-pop.png"
+  install -Dm644 "src-tauri/icons/128x128@2x.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/agent-pop.png"
+
+  # Atalho de aplicativo no menu
+  install -Dm644 "packaging/linux/agent-pop.desktop" \
+    "$pkgdir/usr/share/applications/agent-pop.desktop"
+
+  # Script opcional de regra KWin (KDE Plasma 6)
+  install -Dm755 "packaging/linux/configure-kde-always-on-top.sh" \
+    "$pkgdir/usr/share/agent-pop/configure-kde-always-on-top.sh"
+
+  # Licença MIT (obrigatória no AUR para licenças custom/MIT!)
+  if [[ -f "LICENSE" ]]; then
+    install -Dm644 "LICENSE" "$pkgdir/usr/share/licenses/${pkgname}/LICENSE"
+  fi
+}
+
+# =============================================================================
+# Notas de Submissão ao AUR (Arch User Repository)
+# =============================================================================
+# 1. Garanta que o arquivo `LICENSE` (MIT) exista na raiz do repositório antes da tag.
+# 2. Atualize a URL real do GitHub e gere o sha256 real:
+#      updpkgsums
+# 3. Teste em chroot limpo (garante que todas as dependências estão declaradas):
+#      extra-x86_64-build
+# 4. Valide o PKGBUILD e o pacote gerado com `namcap`:
+#      namcap PKGBUILD
+#      namcap agent-pop-*.pkg.tar.zst
+# 5. Gere o arquivo `.SRCINFO` obrigatório pelo AUR:
+#      makepkg --printsrcinfo > .SRCINFO
+# 6. Clone o repositório vazio do AUR via SSH e faça push:
+#      git clone ssh://aur@aur.archlinux.org/agent-pop.git
+#      cp PKGBUILD .SRCINFO agent-pop/
+#      cd agent-pop && git add PKGBUILD .SRCINFO
+#      git commit -m "Initial upload: agent-pop 0.1.0-1"
+#      git push origin master
+# 7. Para pacotes construídos direto da branch `main`, crie um segundo pacote
+#    chamado `agent-pop-git` com `provides=('agent-pop')` e `conflicts=('agent-pop')`.
