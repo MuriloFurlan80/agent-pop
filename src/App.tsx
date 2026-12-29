@@ -803,122 +803,37 @@ export function App() {
         }
       }}
     >
-      {/* Ultra-Clean Centered Name Pill + Collapsible Chevron Tools Menu */}
+      {/* Ultra-Clean Transparent Centered Name Label ONLY */}
       <div className="floating-bar centered-bar">
-        <div className="center-name-group">
-          {editingName ? (
-            <div className="drag-pill editing-name-pill">
-              <input
-                autoFocus
-                className="inline-name-input"
-                value={config.avatar.name}
-                onChange={(e) =>
-                  setConfig((p) => ({
-                    ...p,
-                    avatar: { ...p.avatar, name: e.target.value },
-                  }))
-                }
-                onBlur={() => setEditingName(false)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === "Escape") setEditingName(false);
-                }}
-              />
-            </div>
-          ) : (
-            <button
-              className="drag-pill clean-name-pill"
-              onMouseDown={(e) => {
-                if (e.detail === 1) startWindowDrag();
+        {editingName ? (
+          <div className="transparent-name-label editing-name-pill">
+            <input
+              autoFocus
+              className="inline-name-input"
+              value={config.avatar.name}
+              onChange={(e) =>
+                setConfig((p) => ({
+                  ...p,
+                  avatar: { ...p.avatar, name: e.target.value },
+                }))
+              }
+              onBlur={() => setEditingName(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Escape") setEditingName(false);
               }}
-              onDoubleClick={() => setEditingName(true)}
-              title="Clique duas vezes para renomear o mascote"
-            >
-              <span className="gem-name">{config.avatar.name || "Agent Pop"}</span>
-            </button>
-          )}
-
-          {/* Discrete Chevron Arrow beside the name to expand/collapse extra tools */}
-          <button
-            className={`chevron-toggle-btn ${showExtraTools ? "open" : ""}`}
-            onClick={() => setShowExtraTools((v) => !v)}
-            title={
-              showExtraTools
-                ? "Esconder opções"
-                : "Mostrar opções (Antigravity, Imagem, 3D, Chat, Minimizar)"
-            }
-          >
-            {showExtraTools ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-          </button>
-        </div>
-
-        {/* Collapsible Extra Options Pill (Hidden by default for a super clean mascot!) */}
-        {showExtraTools && (
-          <div className="bar-actions extra-tools-popover">
-            {antigravity.detected && (
-              <span className="agy-mini-badge" title={antigravity.statusLabel}>
-                <Zap size={9} /> AGY
-              </span>
-            )}
-            <label className="icon-btn" title="Subir imagem GEM-POP-v1 ou modelo 3D (.glb)">
-              <ImagePlus size={13} />
-              <input
-                type="file"
-                accept="image/*,.glb,.gltf"
-                style={{ display: "none" }}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    handlePhotoUpload(f);
-                    setShowExtraTools(false);
-                  }
-                }}
-              />
-            </label>
-
-            {(config.avatar.referenceImageDataUrl || config.avatar.glbDataUrl) && (
-              <button
-                className="icon-btn"
-                onClick={() =>
-                  setConfig((p) => {
-                    const modes: Array<"3d" | "image" | "glb"> = ["3d"];
-                    if (p.avatar.referenceImageDataUrl) modes.push("image");
-                    if (p.avatar.glbDataUrl) modes.push("glb");
-                    const idx = modes.indexOf(p.avatar.renderMode || "3d");
-                    const nextMode = modes[(idx + 1) % modes.length];
-                    return {
-                      ...p,
-                      avatar: { ...p.avatar, renderMode: nextMode },
-                    };
-                  })
-                }
-                title="Alternar modo do boneco (Imagem / 3D Pop / GLB)"
-              >
-                <Layers size={13} />
-              </button>
-            )}
-
-            <button
-              className={`icon-btn ${!config.compactMode ? "active-chat-btn" : ""}`}
-              onClick={() => {
-                setConfig((p) => ({ ...p, compactMode: !p.compactMode }));
-                setShowExtraTools(false);
-              }}
-              title={config.compactMode ? "Abrir chat" : "Recolher chat"}
-            >
-              <MessageSquare size={13} />
-            </button>
-
-            <button
-              className="icon-btn minimize-win-btn"
-              onClick={() => {
-                setShowExtraTools(false);
-                minimizeMainWindow();
-              }}
-              title="Minimizar janela do Agent Pop"
-            >
-              <Minus size={14} />
-            </button>
+            />
           </div>
+        ) : (
+          <button
+            className="transparent-name-label"
+            onMouseDown={(e) => {
+              if (e.detail === 1) startWindowDrag();
+            }}
+            onDoubleClick={() => setEditingName(true)}
+            title="Clique duas vezes para renomear o mascote"
+          >
+            {config.avatar.name || "Agent Pop"}
+          </button>
         )}
       </div>
 
@@ -983,21 +898,107 @@ export function App() {
           )}
         </div>
 
-        {/* Dedicated Right-Side Vertical Control Rail */}
+        {/* Dedicated Right-Side Vertical Control Rail: Top ⚙️ -> Below it ▾ Tools -> Bottom 🎤 Listen */}
         <div className="mascot-right-rail">
-          <button
-            className={`rail-orb rail-settings ${highlightSettings ? "pulse-attention" : ""}`}
-            onClick={() => {
-              setHighlightSettings(false);
-              if (config.compactMode) {
-                setConfig((p) => ({ ...p, compactMode: false }));
-              }
-              setShowSettings(true);
-            }}
-            title="Configurações (APIs, Antigravity, Voz, Avatar e Patamon 2×2)"
-          >
-            <Settings size={16} />
-          </button>
+          <div className="rail-top-group">
+            <button
+              className={`rail-orb rail-settings ${highlightSettings ? "pulse-attention" : ""}`}
+              onClick={() => {
+                setHighlightSettings(false);
+                if (config.compactMode) {
+                  setConfig((p) => ({ ...p, compactMode: false }));
+                }
+                setShowSettings(true);
+              }}
+              title="Configurações (Geral e Avatar)"
+            >
+              <Settings size={16} />
+            </button>
+
+            {/* Options Orb styled identically to ⚙️ right underneath it */}
+            <div className="rail-tools-anchor">
+              <button
+                className={`rail-orb rail-settings ${showExtraTools ? "rail-tools-open" : ""}`}
+                onClick={() => setShowExtraTools((v) => !v)}
+                title={
+                  showExtraTools
+                    ? "Esconder opções"
+                    : "Opções (Antigravity, Imagem, 3D, Chat, Minimizar)"
+                }
+              >
+                {showExtraTools ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              </button>
+
+              {showExtraTools && (
+                <div className="bar-actions rail-tools-popover">
+                  {antigravity.detected && (
+                    <span className="agy-mini-badge" title={antigravity.statusLabel}>
+                      <Zap size={9} /> AGY
+                    </span>
+                  )}
+                  <label className="icon-btn" title="Subir imagem GEM-POP-v1 ou modelo 3D (.glb)">
+                    <ImagePlus size={13} />
+                    <input
+                      type="file"
+                      accept="image/*,.glb,.gltf"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          handlePhotoUpload(f);
+                          setShowExtraTools(false);
+                        }
+                      }}
+                    />
+                  </label>
+
+                  {(config.avatar.referenceImageDataUrl || config.avatar.glbDataUrl) && (
+                    <button
+                      className="icon-btn"
+                      onClick={() =>
+                        setConfig((p) => {
+                          const modes: Array<"3d" | "image" | "glb"> = ["3d"];
+                          if (p.avatar.referenceImageDataUrl) modes.push("image");
+                          if (p.avatar.glbDataUrl) modes.push("glb");
+                          const idx = modes.indexOf(p.avatar.renderMode || "3d");
+                          const nextMode = modes[(idx + 1) % modes.length];
+                          return {
+                            ...p,
+                            avatar: { ...p.avatar, renderMode: nextMode },
+                          };
+                        })
+                      }
+                      title="Alternar modo do boneco (Imagem / 3D Pop / GLB)"
+                    >
+                      <Layers size={13} />
+                    </button>
+                  )}
+
+                  <button
+                    className={`icon-btn ${!config.compactMode ? "active-chat-btn" : ""}`}
+                    onClick={() => {
+                      setConfig((p) => ({ ...p, compactMode: !p.compactMode }));
+                      setShowExtraTools(false);
+                    }}
+                    title={config.compactMode ? "Abrir chat" : "Recolher chat"}
+                  >
+                    <MessageSquare size={13} />
+                  </button>
+
+                  <button
+                    className="icon-btn minimize-win-btn"
+                    onClick={() => {
+                      setShowExtraTools(false);
+                      minimizeMainWindow();
+                    }}
+                    title="Minimizar janela do Agent Pop"
+                  >
+                    <Minus size={14} />
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
 
           <button
             className={`rail-orb rail-listen ${

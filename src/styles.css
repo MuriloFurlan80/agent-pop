@@ -67,40 +67,56 @@ textarea {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding-right: 42px;
+  padding-right: 44px;
 }
 
-.center-name-group {
-  display: inline-flex;
+.transparent-name-label {
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 2px 8px;
+  cursor: grab;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85), 0 0 3px rgba(0, 0, 0, 0.9);
+  transition: opacity 0.15s;
+}
+
+.transparent-name-label:hover {
+  opacity: 0.92;
+}
+
+.transparent-name-label:active {
+  cursor: grabbing;
+}
+
+.rail-top-group {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
 }
 
-.chevron-toggle-btn {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg);
-  backdrop-filter: blur(14px);
-  color: var(--muted);
-  display: inline-flex;
+.rail-tools-anchor {
+  position: relative;
+  display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, transform 0.15s;
 }
 
-.chevron-toggle-btn:hover,
-.chevron-toggle-btn.open {
+.rail-tools-open {
+  border-color: #38bdf8;
   color: #38bdf8;
-  border-color: rgba(56, 189, 248, 0.55);
 }
 
-.extra-tools-popover {
-  margin-top: 2px;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+.rail-tools-popover {
+  position: absolute;
+  right: 42px;
+  top: 50%;
+  transform: translateY(-50%);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.52);
   animation: fadeSlideDown 0.14s ease-out;
+  z-index: 25;
 }
 
 @keyframes fadeSlideDown {
