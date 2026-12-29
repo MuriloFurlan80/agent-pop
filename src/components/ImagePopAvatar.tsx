@@ -10,6 +10,7 @@ interface ImagePopAvatarProps {
   onAvatarClick?: () => void;
   onProcessed?: (info: {
     detectedLayout: ImageSpriteLayout;
+    hasCleanBackground: boolean;
     frames: Record<string, string>;
   }) => void;
 }

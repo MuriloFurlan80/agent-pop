@@ -57,9 +57,9 @@ function avgRegion(
 export function removeSolidBackgroundFromCanvas(
   canvas: HTMLCanvasElement,
   threshold = 38
-): void {
+): boolean {
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
+  if (!ctx) return false;
   const w = canvas.width;
   const h = canvas.height;
   const img = ctx.getImageData(0, 0, w, h);
@@ -71,7 +71,7 @@ export function removeSolidBackgroundFromCanvas(
     if (d[i] < 20) transparentCount++;
   }
   if (transparentCount > (w * h) / 4 * 0.08) {
-    return;
+    return true;
   }
 
   // Sample the 4 corners to estimate background color
@@ -104,7 +104,7 @@ export function removeSolidBackgroundFromCanvas(
     );
   }
   if (cornerSpread > 85) {
-    return;
+    return false;
   }
 
   const visited = new Uint8Array(w * h);
@@ -169,6 +169,7 @@ export function removeSolidBackgroundFromCanvas(
   }
 
   ctx.putImageData(img, 0, 0);
+  return true;
 }
 
 /**

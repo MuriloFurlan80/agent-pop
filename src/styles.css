@@ -1,6 +1,6 @@
 :root {
-  --glass-bg: rgba(15, 19, 34, 0.84);
-  --glass-border: rgba(148, 163, 184, 0.22);
+  --glass-bg: rgba(12, 16, 29, 0.93);
+  --glass-border: rgba(148, 163, 184, 0.28);
   --accent: #38bdf8;
   --accent-2: #a855f7;
   --text: #f1f5f9;
@@ -997,4 +997,62 @@ body,
   width: 48px;
   height: 48px;
   object-fit: contain;
+}
+
+.draggable-doll {
+  cursor: grab;
+}
+.draggable-doll:active {
+  cursor: grabbing;
+}
+
+.inline-name-input {
+  width: 110px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid #38bdf8;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.pending-img-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  background: rgba(30, 41, 59, 0.85);
+  border-top: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+.pending-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.pending-name {
+  flex: 1;
+  font-size: 11px;
+  color: #bae6fd;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msg-attached-img,
+.msg-generated-img {
+  width: 100%;
+  max-height: 155px;
+  object-fit: contain;
+  border-radius: 9px;
+  margin-bottom: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.msg-pop-card {
+  margin-top: 6px;
 }

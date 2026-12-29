@@ -6,7 +6,7 @@ export type AvatarState =
   | "executing"
   | "happy";
 
-export type AvatarRenderMode = "3d" | "image";
+export type AvatarRenderMode = "3d" | "image" | "glb";
 export type ImageSpriteLayout = "auto" | "single" | "grid-2x2";
 
 export type HairStyle =
@@ -59,6 +59,7 @@ export interface AvatarDNA {
   gemAccentColor: string;
   summary?: string;
   referenceImageDataUrl?: string;
+  glbDataUrl?: string;
   showReferenceBadge?: boolean;
 }
 
@@ -141,6 +142,9 @@ export interface ChatMessage {
   content: string;
   timestamp: number;
   ideResult?: string;
+  imageUrl?: string;
+  generatedPopUrl?: string;
+  promptToCopy?: string;
 }
 
 export interface IdeDispatchResult {

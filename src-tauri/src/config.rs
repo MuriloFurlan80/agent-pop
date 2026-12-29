@@ -35,6 +35,8 @@ pub struct AvatarDNA {
     #[serde(default)]
     pub reference_image_data_url: Option<String>,
     #[serde(default)]
+    pub glb_data_url: Option<String>,
+    #[serde(default)]
     pub show_reference_badge: Option<bool>,
 }
 

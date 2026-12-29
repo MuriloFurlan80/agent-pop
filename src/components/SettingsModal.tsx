@@ -51,6 +51,7 @@ interface SettingsModalProps {
   onChange: (next: AppConfig) => void;
   onClose: () => void;
   onUploadPhoto: (file: File) => void;
+  onLoadPatamonDemo: () => void;
   onGeneratePop: (prompt: string, useAttachedRef: boolean, format: GemPopFormat) => Promise<void>;
   onPreviewState: (state: AvatarState) => void;
   isModelingPhoto: boolean;
@@ -65,6 +66,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChange,
   onClose,
   onUploadPhoto,
+  onLoadPatamonDemo,
   onGeneratePop,
   onPreviewState,
   isModelingPhoto,
@@ -506,7 +508,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {tab === "avatar" && (
             <div className="form-stack">
-              {/* Mode selector: Image Doll vs 3D Pop */}
+              {/* Renameable Character Name */}
+              <label className="field">
+                <span>Nome do Boneco</span>
+                <input
+                  type="text"
+                  value={config.avatar.name}
+                  onChange={(e) => updateAvatar({ name: e.target.value })}
+                  placeholder="Ex: Agent Pop, Patamon, Meu Mascote..."
+                />
+              </label>
+
+              {/* Mode selector: Image Doll vs 3D Pop vs Real 3D GLB */}
               <div className="grid-2">
                 <label className="field">
                   <span>Modo do Boneco</span>
@@ -519,9 +532,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }
                   >
                     <option value="image" disabled={!config.avatar.referenceImageDataUrl}>
-                      Boneco da Imagem (Sprite Vivo)
+                      Boneco da Imagem (Sprite 2×2 / 1 Pose)
                     </option>
-                    <option value="3d">Boneco 3D Pop (Three.js)</option>
+                    <option value="glb" disabled={!config.avatar.glbDataUrl}>
+                      Modelo 3D Real (.glb / .gltf)
+                    </option>
+                    <option value="3d">Boneco 3D Pop Nativo (Three.js)</option>
                   </select>
                 </label>
 
@@ -571,21 +587,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
 
               <div className="photo-box">
-                <label className="upload-btn">
-                  <Upload size={15} />
-                  {isModelingPhoto
-                    ? "Normalizando sprite GEM-POP-v1..."
-                    : "Subir imagem / folha 2×2 (o boneco vira ela!)"}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) onUploadPhoto(f);
-                    }}
-                  />
-                </label>
+                <div className="inline-row">
+                  <label className="upload-btn" style={{ flex: 1 }}>
+                    <Upload size={14} />
+                    {isModelingPhoto
+                      ? "Carregando..."
+                      : "Subir Imagem Pop ou Modelo 3D (.glb)"}
+                    <input
+                      type="file"
+                      accept="image/*,.glb,.gltf"
+                      style={{ display: "none" }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) onUploadPhoto(f);
+                      }}
+                    />
+                  </label>
+                  <button
+                    className="btn-secondary"
+                    onClick={onLoadPatamonDemo}
+                    title="Testar imediatamente o Patamon 2×2 gerado no padrão GEM-POP-v1!"
+                  >
+                    Patamon 2×2
+                  </button>
+                </div>
 
                 {config.avatar.referenceImageDataUrl && (
                   <div className="ref-preview-row">

@@ -12,9 +12,15 @@ import {
   Trash2,
   Layers,
   Zap,
+  Paperclip,
+  Download,
+  Copy,
+  Check,
+  X,
 } from "lucide-react";
 import { PopAvatar } from "./components/PopAvatar";
 import { ImagePopAvatar } from "./components/ImagePopAvatar";
+import { GlbAvatar } from "./components/GlbAvatar";
 import { SettingsModal } from "./components/SettingsModal";
 import {
   AntigravityStatus,
@@ -25,7 +31,7 @@ import {
   ImageSpriteLayout,
 } from "./types";
 import { DEFAULT_CONFIG, PROVIDER_DEFAULTS } from "./lib/avatarPresets";
-import { GemPopFormat } from "./lib/gemPopPrompt";
+import { GemPopFormat, buildUniversalGemPopPrompt } from "./lib/gemPopPrompt";
 import { prepareImageAndExtractLocalDNA } from "./lib/photoExtractor";
 import {
   detectAntigravity,
@@ -54,11 +60,18 @@ export function App() {
       id: "welcome",
       role: "assistant",
       content:
-        "Oi! Eu sou o Agent Pop ✨ Use a bolinha de microfone 🎤 no canto direito para falar comigo, o botão ⚙️ acima dele para conectar suas APIs/avatar, ou arraste uma imagem AGENTPOP-v1 sobre mim!",
+        "Oi! Eu sou o Agent Pop ✨ Arraste-me pela tela clicando direto em mim, use 🎤 para falar, ⚙️ para configurar, ou anexe uma foto de personagem no chat (📎) para transformar em Pop!",
       timestamp: Date.now(),
     },
   ]);
   const [input, setInput] = useState("");
+  const [pendingChatImage, setPendingChatImage] = useState<{
+    dataUrl: string;
+    base64: string;
+    mimeType: string;
+    name: string;
+  } | null>(null);
+  const [editingName, setEditingName] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [highlightSettings, setHighlightSettings] = useState(false);
   const [speechBubble, setSpeechBubble] = useState<string>("");
@@ -98,7 +111,6 @@ export function App() {
     }, ms);
   };
 
-  // Check if ANY AI API is configured OR Antigravity is detected
   const hasApiConfigured = (cfg: AppConfig) =>
     cfg.ai.provider === "ollama" || cfg.ai.apiKey.trim().length > 0;
 
@@ -131,11 +143,21 @@ export function App() {
         const defaultMic = mics.find((m) => m.isDefault)?.id || mics[0]?.id || "";
 
         if (loaded) {
-          // If Antigravity is detected and user hasn't picked a different IDE explicitly, prioritize Antigravity!
           const prioritizedIde =
             agy.detected && (!loaded.ide?.target || loaded.ide.target === "none")
-              ? { ...DEFAULT_CONFIG.ide, ...loaded.ide, target: "antigravity" as const, autoDispatch: true }
+              ? {
+                  ...DEFAULT_CONFIG.ide,
+                  ...loaded.ide,
+                  target: "antigravity" as const,
+                  autoDispatch: true,
+                }
               : { ...DEFAULT_CONFIG.ide, ...loaded.ide };
+
+          // Migrate old default "Gem" name to "Agent Pop"
+          const migratedName =
+            !loaded.avatar?.name || loaded.avatar.name.trim() === "Gem"
+              ? "Agent Pop"
+              : loaded.avatar.name;
 
           setConfig({
             ...DEFAULT_CONFIG,
@@ -148,7 +170,11 @@ export function App() {
               ...(loaded.audio || {}),
               micDevice: loaded.audio?.micDevice || defaultMic,
             },
-            avatar: { ...DEFAULT_CONFIG.avatar, ...loaded.avatar },
+            avatar: {
+              ...DEFAULT_CONFIG.avatar,
+              ...loaded.avatar,
+              name: migratedName,
+            },
           });
         } else {
           setConfig((prev) => ({
@@ -167,7 +193,7 @@ export function App() {
             agy.running
               ? "Antigravity detectado e priorizado! Pronto para rodar."
               : "Antigravity detectado (prioritário)!",
-            3800
+            3600
           );
         }
       })
@@ -177,13 +203,11 @@ export function App() {
       });
   }, []);
 
-  // Save config when changed
   useEffect(() => {
     if (!configLoaded) return;
     saveConfig({ ...config, alwaysOnTop: true }).catch(() => {});
   }, [config, configLoaded]);
 
-  // Apply compact sizing (chat disabled/collapsed by default)
   useEffect(() => {
     if (!configLoaded) return;
     setWindowCompactSize(config.compactMode).catch(() => {});
@@ -193,9 +217,55 @@ export function App() {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
+  const attachChatImageFile = async (file: File) => {
+    if (!file.type.startsWith("image/")) return;
+    const { base64, mimeType, previewDataUrl } = await prepareImageAndExtractLocalDNA(
+      file,
+      configRef.current.avatar
+    );
+    setPendingChatImage({
+      dataUrl: previewDataUrl,
+      base64,
+      mimeType,
+      name: file.name || "imagem.png",
+    });
+    if (configRef.current.compactMode) {
+      setConfig((p) => ({ ...p, compactMode: false }));
+    }
+    setTimeout(() => inputRef.current?.focus(), 60);
+  };
+
+  const applyPopImageDirectly = (dataUrl: string, nameHint?: string) => {
+    setConfig((prev) => ({
+      ...prev,
+      avatar: {
+        ...prev.avatar,
+        name: nameHint || prev.avatar.name,
+        renderMode: "image",
+        spriteLayout: "auto",
+        removeSolidBg: true,
+        referenceImageDataUrl: dataUrl,
+        summary: "Boneco Pop GEM-POP-v1 aplicado!",
+      },
+    }));
+    setAvatarState("happy");
+    showBubble("Novo boneco Pop aplicado com sucesso! ✨", 3800);
+    setTimeout(() => setAvatarState("idle"), 2400);
+  };
+
+  const downloadDataUrl = (dataUrl: string, filename: string) => {
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
   const submitPromptText = async (rawText: string) => {
     const text = rawText.trim();
-    if (!text) return;
+    const attachedImg = pendingChatImage;
+    if (!text && !attachedImg) return;
 
     const curConfig = configRef.current;
     const agyDetected = antigravityRef.current.detected;
@@ -203,14 +273,82 @@ export function App() {
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: "user",
-      content: text,
+      content: text || "Transforme o personagem desta imagem em um boneco Agent Pop (2×2).",
       timestamp: Date.now(),
+      imageUrl: attachedImg?.dataUrl,
     };
     const nextHistory = [...messagesRef.current, userMsg];
     setMessages(nextHistory);
     setInput("");
+    setPendingChatImage(null);
 
-    // Priority #1: Antigravity if detected or configured!
+    // If user attached a character photo in the chat -> interpret & convert to GEM-POP-v1 2x2!
+    if (attachedImg) {
+      const popPrompt = buildUniversalGemPopPrompt({
+        characterName: text,
+        bodyType: "auto",
+        sourceMode: "from-attached-image",
+        format: "sheet-2x2",
+        language: "universal-en",
+      });
+
+      const canGenerateDirect =
+        (curConfig.ai.provider === "gemini" || curConfig.ai.provider === "openai") &&
+        curConfig.ai.apiKey.trim().length > 0;
+
+      if (!canGenerateDirect) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `pop-guide-${Date.now()}`,
+            role: "assistant",
+            content:
+              "Recebi a foto do personagem! Como nenhuma API geradora de imagem (Gemini/OpenAI) está anexada em ⚙️, clique abaixo para copiar o Prompt Universal GEM-POP-v1, cole junto com essa foto na sua IA preferida, baixe a folha 2×2 gerada e arraste aqui em cima de mim!",
+            timestamp: Date.now(),
+            promptToCopy: popPrompt,
+          },
+        ]);
+        showBubble("Prompt Universal pronto no chat! Cole na sua IA ou anexe API em ⚙️.", 5000);
+        return;
+      }
+
+      setAvatarState("thinking");
+      showBubble("Convertendo a imagem no padrão Agent Pop 2×2 via IA...", 6500);
+      try {
+        const generatedUrl = await generateGemPopImage(
+          curConfig.ai,
+          popPrompt,
+          attachedImg.base64,
+          attachedImg.mimeType
+        );
+        applyPopImageDirectly(generatedUrl);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `pop-gen-${Date.now()}`,
+            role: "assistant",
+            content:
+              "Pronto! Interpretei a imagem, gerei o boneco no padrão GEM-POP-v1 (4 expressões 2×2) e já apliquei em mim! Você também pode baixar o arquivo PNG abaixo:",
+            timestamp: Date.now(),
+            generatedPopUrl: generatedUrl,
+          },
+        ]);
+      } catch (err) {
+        setAvatarState("idle");
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `pop-err-${Date.now()}`,
+            role: "assistant",
+            content: `Não consegui gerar direto pela API (${String(err)}). Copie o Prompt Universal abaixo para gerar em qualquer IA e depois arraste o arquivo aqui:`,
+            timestamp: Date.now(),
+            promptToCopy: popPrompt,
+          },
+        ]);
+      }
+      return;
+    }
+
     const shouldDispatchIde =
       (curConfig.ide.autoDispatch && curConfig.ide.target !== "none") ||
       (agyDetected && curConfig.ide.target === "antigravity");
@@ -295,12 +433,11 @@ export function App() {
     }
   };
 
-  // Dedicated Listening Orb handler (bottom-right button ONLY — never triggered by clicking the mascot!)
+  // Dedicated Listening Orb handler (bottom-right button ONLY)
   const handleListeningOrbClick = async () => {
     const curConfig = configRef.current;
     const agyDetected = antigravityRef.current.detected;
 
-    // If already recording -> stop & transcribe!
     if (recordingRef.current) {
       setIsRecordingVoice(false);
       setMicLevel(0);
@@ -324,7 +461,6 @@ export function App() {
       return;
     }
 
-    // GUARD: If NO API is attached AND no Antigravity connected -> refuse listening & guide to top-right ⚙️!
     const apiReady = hasApiConfigured(curConfig);
     const sttReady = hasVoiceSttReady(curConfig);
 
@@ -338,8 +474,6 @@ export function App() {
       return;
     }
 
-    // If Antigravity is detected as priority #1, but no voice STT key is attached yet:
-    // Open the chat bar connected to Antigravity and inform clearly without recording silently into a dead end!
     if (!sttReady) {
       setHighlightSettings(true);
       setTimeout(() => setHighlightSettings(false), 4000);
@@ -347,7 +481,7 @@ export function App() {
         setConfig((p) => ({ ...p, compactMode: false }));
         setTimeout(() => inputRef.current?.focus(), 100);
         showBubble(
-          "Antigravity detectado! Digite seu comando abaixo ou anexe uma API Gemini/Whisper em ⚙️ para falar por voz.",
+          "Antigravity detectado! Digite abaixo ou anexe uma API Gemini/Whisper em ⚙️ para falar por voz.",
           5500
         );
       } else {
@@ -359,7 +493,6 @@ export function App() {
       return;
     }
 
-    // Start real PipeWire/ALSA mic recording!
     try {
       await startMicRecording(curConfig.audio.micDevice);
       setIsRecordingVoice(true);
@@ -372,15 +505,6 @@ export function App() {
     }
   };
 
-  // Clicking the mascot itself NEVER enters listening mode — just a cute friendly reaction!
-  const handleMascotClick = () => {
-    setAvatarState("happy");
-    setTimeout(() => {
-      setAvatarState((cur) => (cur === "happy" ? "idle" : cur));
-    }, 1100);
-  };
-
-  // Global shortcut Ctrl+Shift+G triggers the same guarded listening flow
   const triggerShortcutListen = () => {
     enforceAlwaysOnTop().catch(() => {});
     handleListeningOrbClick();
@@ -486,6 +610,39 @@ export function App() {
     }
   };
 
+  const handleLoadPatamonDemo = async () => {
+    try {
+      const resp = await fetch("/examples/patamon-agent-pop-2x2.png");
+      if (!resp.ok) throw new Error("Exemplo Patamon não encontrado");
+      const blob = await resp.blob();
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Erro lendo exemplo"));
+        reader.readAsDataURL(blob);
+      });
+      setConfig((prev) => ({
+        ...prev,
+        avatar: {
+          ...prev.avatar,
+          name: "Patamon",
+          renderMode: "image",
+          spriteLayout: "grid-2x2",
+          removeSolidBg: true,
+          bgThreshold: 38,
+          auraColor: "#f59e0b",
+          referenceImageDataUrl: dataUrl,
+          summary: "Patamon — Folha GEM-POP-v1 2×2 (4 expressões vivas!)",
+        },
+      }));
+      setAvatarState("happy");
+      showBubble("Patamon 2×2 carregado! Clique nas 4 expressões para testar ✨", 4200);
+      setTimeout(() => setAvatarState("idle"), 2400);
+    } catch (err) {
+      showBubble(`Erro ao carregar exemplo Patamon: ${String(err)}`, 4500);
+    }
+  };
+
   const handlePreviewState = (st: AvatarState) => {
     setAvatarState(st);
     setTimeout(() => setAvatarState("idle"), 2600);
@@ -495,12 +652,36 @@ export function App() {
     setIsModelingPhoto(true);
     setAvatarState("thinking");
     try {
+      // Support real 3D .glb / .gltf models!
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".glb") || lower.endsWith(".gltf")) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Erro lendo modelo 3D"));
+          reader.readAsDataURL(file);
+        });
+        setConfig((prev) => ({
+          ...prev,
+          avatar: {
+            ...prev.avatar,
+            renderMode: "glb",
+            glbDataUrl: dataUrl,
+            summary: `Modelo 3D real carregado: ${file.name}`,
+          },
+        }));
+        setAvatarState("happy");
+        showBubble(`Modelo 3D (${file.name}) carregado no Agent Pop!`, 4200);
+        setTimeout(() => setAvatarState("idle"), 2400);
+        return;
+      }
+
       const { base64, mimeType, previewDataUrl, localDNA } =
         await prepareImageAndExtractLocalDNA(file, config.avatar);
 
       setConfig((prev) => ({ ...prev, avatar: localDNA }));
       setAvatarState("happy");
-      showBubble("O boneco virou a sua imagem! ✨", 4200);
+      showBubble("Imagem aplicada! Arraste-me pela tela clicando em mim.", 4200);
 
       const canUseVision =
         config.ai.provider === "ollama" || config.ai.apiKey.trim().length > 0;
@@ -511,6 +692,7 @@ export function App() {
             const merged: AvatarDNA = {
               ...localDNA,
               ...(aiPatch as Partial<AvatarDNA>),
+              name: configRef.current.avatar.name,
               renderMode: "image",
               spriteLayout: localDNA.spriteLayout,
               removeSolidBg: localDNA.removeSolidBg,
@@ -525,7 +707,7 @@ export function App() {
       setTimeout(() => setAvatarState("idle"), 2600);
     } catch (err) {
       setAvatarState("idle");
-      showBubble(`Erro ao ler imagem: ${String(err)}`, 4500);
+      showBubble(`Erro ao ler arquivo: ${String(err)}`, 4500);
     } finally {
       setIsModelingPhoto(false);
     }
@@ -585,8 +767,10 @@ export function App() {
     await submitPromptText(input);
   };
 
+  const renderMode = config.avatar.renderMode || "3d";
+  const useGlbAvatar = renderMode === "glb" && !!config.avatar.glbDataUrl;
   const useImageAvatar =
-    config.avatar.renderMode === "image" && !!config.avatar.referenceImageDataUrl;
+    renderMode === "image" && !!config.avatar.referenceImageDataUrl;
   const isConnected = hasApiConfigured(config) || antigravity.detected;
 
   return (
@@ -601,34 +785,62 @@ export function App() {
         e.preventDefault();
         setIsDraggingImage(false);
         const file = e.dataTransfer.files?.[0];
-        if (file && file.type.startsWith("image/")) {
+        if (
+          file &&
+          (file.type.startsWith("image/") ||
+            file.name.toLowerCase().endsWith(".glb") ||
+            file.name.toLowerCase().endsWith(".gltf"))
+        ) {
           handlePhotoUpload(file);
         }
       }}
     >
-      {/* Compact Top Drag & Window Controls */}
+      {/* Compact Top Drag, Renameable Name Pill & Window Controls */}
       <div className="floating-bar">
-        <button
-          className="drag-pill"
-          onMouseDown={() => startWindowDrag()}
-          title="Arraste para mover o Gem entre seus monitores"
-        >
-          <Move size={11} />
-          <span className="gem-name">{config.avatar.name || "Agent Pop"}</span>
-          <span className={`dot dot-${avatarState}`} />
-          {antigravity.detected && (
-            <span className="agy-mini-badge" title={antigravity.statusLabel}>
-              <Zap size={10} /> AGY
-            </span>
-          )}
-        </button>
+        {editingName ? (
+          <div className="drag-pill editing-name-pill">
+            <input
+              autoFocus
+              className="inline-name-input"
+              value={config.avatar.name}
+              onChange={(e) =>
+                setConfig((p) => ({
+                  ...p,
+                  avatar: { ...p.avatar, name: e.target.value },
+                }))
+              }
+              onBlur={() => setEditingName(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Escape") setEditingName(false);
+              }}
+            />
+          </div>
+        ) : (
+          <button
+            className="drag-pill"
+            onMouseDown={(e) => {
+              if (e.detail === 1) startWindowDrag();
+            }}
+            onDoubleClick={() => setEditingName(true)}
+            title="Arraste para mover ou clique duas vezes para renomear o boneco"
+          >
+            <Move size={11} />
+            <span className="gem-name">{config.avatar.name || "Agent Pop"}</span>
+            <span className={`dot dot-${avatarState}`} />
+            {antigravity.detected && (
+              <span className="agy-mini-badge" title={antigravity.statusLabel}>
+                <Zap size={10} /> AGY
+              </span>
+            )}
+          </button>
+        )}
 
         <div className="bar-actions">
-          <label className="icon-btn" title="Subir imagem GEM-POP-v1">
+          <label className="icon-btn" title="Subir imagem GEM-POP-v1 ou modelo 3D (.glb)">
             <ImagePlus size={13} />
             <input
               type="file"
-              accept="image/*"
+              accept="image/*,.glb,.gltf"
               style={{ display: "none" }}
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -637,23 +849,23 @@ export function App() {
             />
           </label>
 
-          {config.avatar.referenceImageDataUrl && (
+          {(config.avatar.referenceImageDataUrl || config.avatar.glbDataUrl) && (
             <button
               className="icon-btn"
               onClick={() =>
-                setConfig((p) => ({
-                  ...p,
-                  avatar: {
-                    ...p.avatar,
-                    renderMode: p.avatar.renderMode === "image" ? "3d" : "image",
-                  },
-                }))
+                setConfig((p) => {
+                  const modes: Array<"3d" | "image" | "glb"> = ["3d"];
+                  if (p.avatar.referenceImageDataUrl) modes.push("image");
+                  if (p.avatar.glbDataUrl) modes.push("glb");
+                  const idx = modes.indexOf(p.avatar.renderMode || "3d");
+                  const nextMode = modes[(idx + 1) % modes.length];
+                  return {
+                    ...p,
+                    avatar: { ...p.avatar, renderMode: nextMode },
+                  };
+                })
               }
-              title={
-                useImageAvatar
-                  ? "Alternar para Boneco 3D Pop"
-                  : "Alternar para Boneco da Imagem"
-              }
+              title="Alternar modo do boneco (Imagem / 3D Pop / GLB)"
             >
               <Layers size={13} />
             </button>
@@ -669,18 +881,17 @@ export function App() {
             <MessageSquare size={13} />
           </button>
 
-          {/* Explicit Minimize button — ONLY way the Gem minimizes */}
           <button
             className="icon-btn minimize-win-btn"
             onClick={() => minimizeMainWindow()}
-            title="Minimizar janela do Gem"
+            title="Minimizar janela do Agent Pop"
           >
             <Minus size={14} />
           </button>
         </div>
       </div>
 
-      {/* Speech Bubble (warns when no API attached, or shows status/reply) */}
+      {/* Speech Bubble */}
       {speechBubble && (
         <div
           className={`speech-bubble ${highlightSettings ? "bubble-warn" : ""}`}
@@ -690,19 +901,40 @@ export function App() {
         </div>
       )}
 
-      {/* Mascot Stage + Right-Side Vertical Rail (Top-Right: ⚙️ Settings | Bottom-Right: 🎤 Listening Orb) */}
+      {/* Mascot Stage (CLICK & DRAG DIRECTLY ON THE DOLL TO MOVE IT ANYWHERE!) */}
       <div className="avatar-stage">
-        <div className="avatar-canvas-wrap">
-          {useImageAvatar ? (
+        <div
+          className="avatar-canvas-wrap draggable-doll"
+          data-tauri-drag-region
+          onMouseDown={(e) => {
+            if (e.button === 0) {
+              startWindowDrag();
+            }
+          }}
+          title="Clique e arraste o boneco para qualquer monitor!"
+        >
+          {useGlbAvatar ? (
+            <GlbAvatar
+              dna={config.avatar}
+              state={avatarState}
+              micLevel={micLevel}
+              compact={config.compactMode}
+            />
+          ) : useImageAvatar ? (
             <ImagePopAvatar
               dna={config.avatar}
               state={avatarState}
               micLevel={micLevel}
               compact={config.compactMode}
-              onAvatarClick={handleMascotClick}
               onProcessed={(info) => {
                 setDetectedLayout(info.detectedLayout);
                 setProcessedFrames(info.frames);
+                if (!info.hasCleanBackground) {
+                  showBubble(
+                    "Essa imagem tem cenário de fundo! Para ficar um Pop limpo sem quadrado, envie a foto no chat (📎) ou use o exemplo Patamon 2×2 em ⚙️.",
+                    6500
+                  );
+                }
               }}
             />
           ) : (
@@ -711,14 +943,12 @@ export function App() {
               state={avatarState}
               micLevel={micLevel}
               compact={config.compactMode}
-              onAvatarClick={handleMascotClick}
             />
           )}
         </div>
 
-        {/* Dedicated Right-Side Vertical Control Rail aligned with the mascot */}
+        {/* Dedicated Right-Side Vertical Control Rail */}
         <div className="mascot-right-rail">
-          {/* Top-right: Settings ⚙️ (same vertical line as Listen orb!) */}
           <button
             className={`rail-orb rail-settings ${highlightSettings ? "pulse-attention" : ""}`}
             onClick={() => {
@@ -728,12 +958,11 @@ export function App() {
               }
               setShowSettings(true);
             }}
-            title="Configurações (conectar API, Antigravity, Voz e Avatar)"
+            title="Configurações (APIs, Antigravity, Voz, Avatar e Patamon 2×2)"
           >
             <Settings size={16} />
           </button>
 
-          {/* Bottom-right: Dedicated Listening Orb 🎤 */}
           <button
             className={`rail-orb rail-listen ${
               isRecordingVoice
@@ -747,7 +976,7 @@ export function App() {
               isRecordingVoice
                 ? "Parar gravação e enviar"
                 : isConnected
-                ? "Clique para o Gem te ouvir (Ctrl+Shift+G)"
+                ? "Clique para o Agent Pop te ouvir (Ctrl+Shift+G)"
                 : "Nenhuma API anexada — clique para ver aviso"
             }
           >
@@ -767,12 +996,12 @@ export function App() {
         {isDraggingImage && (
           <div className="drop-overlay">
             <ImagePlus size={26} />
-            <span>Solte a imagem GEM-POP-v1 para o Gem virar ela!</span>
+            <span>Solte sua imagem GEM-POP-v1 ou modelo .glb aqui!</span>
           </div>
         )}
       </div>
 
-      {/* Optional Expandable Chat Drawer (disabled/collapsed by default!) */}
+      {/* Expandable Chat Drawer (accepts image attachments 📎 & Ctrl+V!) */}
       {!config.compactMode && (
         <div className="chat-glass">
           <div className="chat-meta">
@@ -781,9 +1010,7 @@ export function App() {
                 ? "Prioridade: Antigravity"
                 : `${PROVIDER_DEFAULTS[config.ai.provider].label.split(" ")[0]} • ${config.ai.model}`}
             </span>
-            <span className="meta-chip ide-chip">
-              IDE: {config.ide.target}
-            </span>
+            <span className="meta-chip ide-chip">IDE: {config.ide.target}</span>
             <button
               className="clear-btn"
               onClick={() => setMessages([])}
@@ -796,7 +1023,56 @@ export function App() {
           <div className="messages-list">
             {messages.map((m) => (
               <div key={m.id} className={`msg msg-${m.role}`}>
+                {m.imageUrl && (
+                  <img
+                    src={m.imageUrl}
+                    alt="Imagem enviada"
+                    className="msg-attached-img"
+                  />
+                )}
                 <div className="msg-body">{m.content}</div>
+                {m.generatedPopUrl && (
+                  <div className="msg-pop-card">
+                    <img
+                      src={m.generatedPopUrl}
+                      alt="Pop gerado"
+                      className="msg-generated-img"
+                    />
+                    <div className="inline-row" style={{ marginTop: 6 }}>
+                      <button
+                        className="btn-secondary"
+                        style={{ flex: 1, justifyContent: "center", padding: "5px 7px" }}
+                        onClick={() => applyPopImageDirectly(m.generatedPopUrl!)}
+                      >
+                        <Check size={12} /> Aplicar no Boneco
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        style={{ padding: "5px 7px" }}
+                        onClick={() =>
+                          downloadDataUrl(m.generatedPopUrl!, "agent-pop-2x2.png")
+                        }
+                      >
+                        <Download size={12} /> Baixar PNG
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {m.promptToCopy && (
+                  <button
+                    className="btn-secondary"
+                    style={{ marginTop: 7, padding: "5px 8px", width: "100%", justifyContent: "center" }}
+                    onClick={() => {
+                      navigator.clipboard?.writeText(m.promptToCopy!).catch(() => {});
+                      showBubble(
+                        "Prompt Universal copiado! Cole com a foto na sua IA preferida e arraste o Pop gerado aqui.",
+                        4800
+                      );
+                    }}
+                  >
+                    <Copy size={12} /> Copiar Prompt Universal GEM-POP-v1
+                  </button>
+                )}
                 {m.ideResult && (
                   <div className="msg-ide-tag">
                     <Rocket size={11} /> {m.ideResult}
@@ -818,16 +1094,62 @@ export function App() {
             </div>
           )}
 
+          {pendingChatImage && (
+            <div className="pending-img-bar">
+              <img src={pendingChatImage.dataUrl} alt="Anexo" className="pending-thumb" />
+              <span className="pending-name">
+                Foto anexada: {pendingChatImage.name} (envie para virar Pop!)
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setPendingChatImage(null)}
+                title="Remover anexo"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
           <form className="prompt-bar" onSubmit={handleSend}>
+            <label
+              className="action-btn"
+              title="Anexar foto de personagem no chat para converter em Pop"
+            >
+              <Paperclip size={14} />
+              <input
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) attachChatImageFile(f);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+
             <input
               ref={inputRef}
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={(e) => {
+                const item = Array.from(e.clipboardData?.items || []).find((i) =>
+                  i.type.startsWith("image/")
+                );
+                const f = item?.getAsFile();
+                if (f) {
+                  e.preventDefault();
+                  attachChatImageFile(f);
+                }
+              }}
               placeholder={
-                antigravity.detected
-                  ? "Mande um prompt para o Antigravity..."
-                  : "Digite um comando ou use a bolinha de voz..."
+                pendingChatImage
+                  ? "Descreva o personagem ou aperte Enter para virar Pop..."
+                  : antigravity.detected
+                  ? "Mande um prompt ou anexe uma foto (📎 / Ctrl+V)..."
+                  : "Digite ou anexe uma foto (📎 / Ctrl+V)..."
               }
             />
 
@@ -856,6 +1178,7 @@ export function App() {
           onChange={setConfig}
           onClose={() => setShowSettings(false)}
           onUploadPhoto={handlePhotoUpload}
+          onLoadPatamonDemo={handleLoadPatamonDemo}
           onGeneratePop={handleGeneratePop}
           onPreviewState={handlePreviewState}
           isModelingPhoto={isModelingPhoto}

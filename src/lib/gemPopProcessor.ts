@@ -3,6 +3,7 @@ import { ImageSpriteLayout } from "../types";
 
 export interface ProcessedGemPopSprites {
   detectedLayout: ImageSpriteLayout;
+  hasCleanBackground: boolean;
   /** Map keyed by "single" or "0,0" | "1,0" | "0,1" | "1,1" */
   frames: Record<string, string>;
 }
@@ -176,13 +177,17 @@ export async function processGemPopImage(
   fullCanvas.height = img.height;
   const fullCtx = fullCanvas.getContext("2d");
   if (!fullCtx) {
-    return { detectedLayout: "single", frames: { single: imageDataUrl } };
+    return {
+      detectedLayout: "single",
+      hasCleanBackground: false,
+      frames: { single: imageDataUrl },
+    };
   }
   fullCtx.drawImage(img, 0, 0);
 
-  if (options.removeSolidBg) {
-    removeSolidBackgroundFromCanvas(fullCanvas, options.bgThreshold);
-  }
+  const hasCleanBackground = options.removeSolidBg
+    ? removeSolidBackgroundFromCanvas(fullCanvas, options.bgThreshold)
+    : true;
 
   const detectedLayout: ImageSpriteLayout =
     options.layoutMode === "auto"
@@ -216,6 +221,7 @@ export async function processGemPopImage(
 
     return {
       detectedLayout: "grid-2x2",
+      hasCleanBackground,
       frames: {
         "0,0": buildCell(0, 0),
         "1,0": buildCell(1, 0),
@@ -227,6 +233,7 @@ export async function processGemPopImage(
 
   return {
     detectedLayout: "single",
+    hasCleanBackground,
     frames: {
       single: normalizeSpriteCell(fullCanvas, 480),
     },
