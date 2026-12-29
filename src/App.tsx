@@ -636,6 +636,7 @@ export function App() {
           renderMode: "image",
           spriteLayout: mascot.layout,
           motionProfile: mascot.motionProfile,
+          eyeCoords: mascot.eyeCoords,
           removeSolidBg: true,
           bgThreshold: mascot.bgThreshold ?? 38,
           auraColor: mascot.auraColor,
@@ -938,9 +939,9 @@ export function App() {
       <div className="avatar-stage">
         <div
           className="avatar-canvas-wrap draggable-doll"
-          data-tauri-drag-region
           onMouseDown={(e) => {
-            if (e.button === 0) {
+            // For 3D / GLB avatars drag directly; for ImagePopAvatar, let its smart shake-vs-drag detector decide!
+            if (!useImageAvatar && e.button === 0) {
               e.preventDefault();
               window.getSelection()?.removeAllRanges();
               startWindowDrag();
@@ -960,8 +961,9 @@ export function App() {
               state={avatarState}
               micLevel={micLevel}
               compact={config.compactMode}
+              onRequestWindowDrag={() => startWindowDrag()}
               onDizzyTrigger={() => {
-                showBubble("Aii... fiquei tonto!! 😵‍💫", 3200);
+                showBubble("Aii... fiquei tonto!! 😵‍💫", 3400);
               }}
               onProcessed={(info) => {
                 setDetectedLayout(info.detectedLayout);

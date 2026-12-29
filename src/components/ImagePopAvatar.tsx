@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AvatarDNA, AvatarState, ImageSpriteLayout, MotionProfile } from "../types";
 import { processGemPopImage } from "../lib/gemPopProcessor";
+import { resolveEyeCoordsForName } from "../lib/mascotGallery";
 
 interface ImagePopAvatarProps {
   dna: AvatarDNA;
@@ -8,6 +9,7 @@ interface ImagePopAvatarProps {
   micLevel?: number;
   compact?: boolean;
   onAvatarClick?: () => void;
+  onRequestWindowDrag?: () => void;
   onDizzyTrigger?: () => void;
   onProcessed?: (info: {
     detectedLayout: ImageSpriteLayout;
@@ -43,6 +45,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   micLevel = 0,
   compact = false,
   onAvatarClick,
+  onRequestWindowDrag,
   onDizzyTrigger,
   onProcessed,
 }) => {
@@ -62,13 +65,15 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const profileRef = useRef<MotionProfile>(dna.motionProfile || "winged");
   const dizzyRef = useRef<boolean>(false);
   const onDizzyRef = useRef(onDizzyTrigger);
+  const onDragReqRef = useRef(onRequestWindowDrag);
   stateRef.current = state;
   micRef.current = micLevel;
   profileRef.current = dna.motionProfile || "winged";
   dizzyRef.current = isDizzy;
   onDizzyRef.current = onDizzyTrigger;
+  onDragReqRef.current = onRequestWindowDrag;
 
-  // Spring physics + shake-to-dizzy accumulator (runs at 60fps!)
+  // Spring physics + smart Wayland shake-vs-drag detector (runs at 60fps!)
   const phys = useRef({
     swing: 0,
     swingVel: 0,
@@ -80,8 +85,14 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     targetRy: 0,
     lastX: 0,
     lastY: 0,
+    downX: 0,
+    downY: 0,
     lastDxSign: 0,
+    reversalsDuringDown: 0,
     shakeScore: 0,
+    rapidTapCount: 0,
+    lastTapAt: 0,
+    windowDragStarted: false,
     hasLast: false,
     isPointerDown: false,
     lastWinX: typeof window !== "undefined" ? window.screenX : 0,
@@ -237,8 +248,20 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
           if (lastPos) {
             const dx = x - lastPos[0];
             const dy = y - lastPos[1];
-            phys.current.swingVel += Math.max(-110, Math.min(110, -dx * 2.8));
-            phys.current.jellyVel += Math.max(-2.6, Math.min(2.6, dy * 0.06));
+            const p = phys.current;
+            p.swingVel += Math.max(-110, Math.min(110, -dx * 2.8));
+            p.jellyVel += Math.max(-2.6, Math.min(2.6, dy * 0.06));
+            // Shaking the actual window rapidly left-right also triggers Dizzy Mode!
+            if (Math.abs(dx) > 12) {
+              const sign = dx > 0 ? 1 : -1;
+              if (p.lastDxSign !== 0 && sign !== p.lastDxSign) {
+                p.shakeScore += 1.6;
+                if (p.shakeScore >= 5.5) {
+                  triggerDizzy();
+                }
+              }
+              p.lastDxSign = sign;
+            }
           }
           lastPos = [x, y];
         });
@@ -292,27 +315,39 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       if (p.hasLast) {
         const dx = e.clientX - p.lastX;
         const dy = e.clientY - p.lastY;
-        const boost = p.isPointerDown ? 2.8 : 0.55;
-        p.swingVel += Math.max(-48, Math.min(48, dx * boost));
-        p.jellyVel += Math.max(-1.6, Math.min(1.6, -dy * (p.isPointerDown ? 0.055 : 0.012)));
+        const boost = p.isPointerDown ? 3.8 : 0.65;
+        p.swingVel += Math.max(-62, Math.min(62, dx * boost));
+        p.jellyVel += Math.max(-2.0, Math.min(2.0, -dy * (p.isPointerDown ? 0.07 : 0.015)));
 
-        // Detect rapid side-to-side shaking over the mascot -> triggers DIZZY state!
-        if (Math.abs(dx) > 14 && el) {
+        // Detect side-to-side shaking (both while holding click AND fast hovering!)
+        if (Math.abs(dx) > 6 && el) {
           const r = el.getBoundingClientRect();
           const inside =
-            e.clientX >= r.left - 30 &&
-            e.clientX <= r.right + 30 &&
-            e.clientY >= r.top - 30 &&
-            e.clientY <= r.bottom + 30;
+            p.isPointerDown ||
+            (e.clientX >= r.left - 35 &&
+              e.clientX <= r.right + 35 &&
+              e.clientY >= r.top - 35 &&
+              e.clientY <= r.bottom + 35);
           if (inside) {
             const sign = dx > 0 ? 1 : -1;
             if (p.lastDxSign !== 0 && sign !== p.lastDxSign) {
-              p.shakeScore += 1.4;
-              if (p.shakeScore >= 6.5) {
+              p.shakeScore += p.isPointerDown ? 2.2 : 1.5;
+              if (p.isPointerDown) p.reversalsDuringDown += 1;
+              if (p.shakeScore >= 4.2) {
                 triggerDizzy();
               }
             }
             p.lastDxSign = sign;
+          }
+        }
+
+        // Smart Wayland Drag Handoff:
+        // If user pulls STEADILY > 44px in one direction (without shaking back-and-forth), move the OS window!
+        if (p.isPointerDown && !p.windowDragStarted && p.reversalsDuringDown === 0) {
+          const distFromDown = Math.hypot(e.clientX - p.downX, e.clientY - p.downY);
+          if (distFromDown > 44) {
+            p.windowDragStarted = true;
+            onDragReqRef.current?.();
           }
         }
       }
@@ -485,18 +520,45 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
   const isGrid = resolvedLayout === "grid-2x2";
   const [qx, qy] = quadrantForState(state);
+  // During Dizzy mode, lock to calibrated straight-facing "0,0" pose so the spinning spiral eyes align dead-center!
   const activeKey = isGrid
     ? isDizzy
-      ? "0,1"
+      ? "0,0"
       : liveFrameOverride || `${qx},${qy}`
     : "single";
 
-  const handleMouseDown = () => {
+  const eyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
     const p = phys.current;
     p.isPointerDown = true;
+    p.windowDragStarted = false;
+    p.reversalsDuringDown = 0;
+    p.downX = e.clientX;
+    p.downY = e.clientY;
+    p.lastX = e.clientX;
+    p.lastY = e.clientY;
+    p.hasLast = true;
+
     // Instant squishy anime poke/grab impulse!
-    p.jellyVel -= 3.2;
-    p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 95;
+    p.jellyVel -= 3.6;
+    p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 115;
+
+    // Rapid 3-click poke also makes the mascot dizzy immediately!
+    const now = performance.now();
+    if (now - p.lastTapAt < 650) {
+      p.rapidTapCount += 1;
+      if (p.rapidTapCount >= 3) {
+        p.rapidTapCount = 0;
+        triggerDizzy();
+      }
+    } else {
+      p.rapidTapCount = 1;
+    }
+    p.lastTapAt = now;
   };
 
   return (
@@ -561,31 +623,78 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       )}
 
       <div ref={dollWrapRef} className={`image-doll-wrap ${isBlinking ? "is-blinking" : ""}`}>
-        {isGrid ? (
-          // Render all 4 normalized layers with smooth opacity crossfade so pose switches are buttery fluid!
-          (["0,0", "1,0", "0,1", "1,1"] as const).map((k) =>
-            frames[k] ? (
+        <div className="sprite-canvas-box">
+          {isGrid ? (
+            (["0,0", "1,0", "0,1", "1,1"] as const).map((k) =>
+              frames[k] ? (
+                <img
+                  key={k}
+                  src={frames[k]}
+                  alt={dna.name || "Agent Pop"}
+                  className={`image-doll-sprite sprite-layer ${
+                    activeKey === k ? "is-active" : ""
+                  }`}
+                  draggable={false}
+                />
+              ) : null
+            )
+          ) : (
+            (frames["single"] || dna.referenceImageDataUrl) && (
               <img
-                key={k}
-                src={frames[k]}
+                src={frames["single"] || dna.referenceImageDataUrl}
                 alt={dna.name || "Agent Pop"}
-                className={`image-doll-sprite sprite-layer ${
-                  activeKey === k ? "is-active" : ""
-                }`}
+                className="image-doll-sprite"
                 draggable={false}
               />
-            ) : null
-          )
-        ) : (
-          (frames["single"] || dna.referenceImageDataUrl) && (
-            <img
-              src={frames["single"] || dna.referenceImageDataUrl}
-              alt={dna.name || "Agent Pop"}
-              className="image-doll-sprite"
-              draggable={false}
-            />
-          )
-        )}
+            )
+          )}
+
+          {/* REAL SPINNING ANIME SPIRAL EYES (@_@) directly ON the character's eyes when dizzy! */}
+          {isDizzy && (
+            <>
+              <div
+                className="dizzy-eye-overlay eye-left"
+                style={{
+                  left: `${eyes.lx}%`,
+                  top: `${eyes.ly}%`,
+                  width: `${eyes.size}%`,
+                  height: `${eyes.size}%`,
+                }}
+              >
+                <svg viewBox="0 0 40 40" className="dizzy-eye-svg spin-cw">
+                  <circle cx="20" cy="20" r="18.5" fill="#ffffff" stroke="#1e293b" strokeWidth="2.4" />
+                  <path
+                    d="M20 20 m0 -1.5 a1.5 1.5 0 1 1 0 3 a4.5 4.5 0 1 1 0 -9 a8 8 0 1 1 0 16 a11.5 11.5 0 1 1 0 -23 a14.5 14.5 0 1 1 0 28"
+                    fill="none"
+                    stroke="#0f172a"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+              <div
+                className="dizzy-eye-overlay eye-right"
+                style={{
+                  left: `${eyes.rx}%`,
+                  top: `${eyes.ry}%`,
+                  width: `${eyes.size}%`,
+                  height: `${eyes.size}%`,
+                }}
+              >
+                <svg viewBox="0 0 40 40" className="dizzy-eye-svg spin-ccw">
+                  <circle cx="20" cy="20" r="18.5" fill="#ffffff" stroke="#1e293b" strokeWidth="2.4" />
+                  <path
+                    d="M20 20 m0 -1.5 a1.5 1.5 0 1 1 0 3 a4.5 4.5 0 1 1 0 -9 a8 8 0 1 1 0 16 a11.5 11.5 0 1 1 0 -23 a14.5 14.5 0 1 1 0 28"
+                    fill="none"
+                    stroke="#0f172a"
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

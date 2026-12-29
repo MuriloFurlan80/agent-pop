@@ -36,11 +36,20 @@ export type HeadwearStyle =
   | "crown"
   | "gem-horns";
 
+export interface EyeCoords {
+  lx: number;
+  ly: number;
+  rx: number;
+  ry: number;
+  size: number;
+}
+
 export interface AvatarDNA {
   name: string;
   renderMode?: AvatarRenderMode;
   spriteLayout?: ImageSpriteLayout;
   motionProfile?: MotionProfile;
+  eyeCoords?: EyeCoords;
   removeSolidBg?: boolean;
   bgThreshold?: number;
   skinColor: string;

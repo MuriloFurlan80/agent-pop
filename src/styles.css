@@ -345,8 +345,8 @@ textarea {
 .image-doll-wrap {
   position: relative;
   z-index: 3;
-  width: 215px;
-  height: 198px;
+  width: 196px;
+  height: 196px;
   transform-origin: center 78%;
   will-change: transform;
   display: flex;
@@ -354,12 +354,54 @@ textarea {
   justify-content: center;
 }
 
+.sprite-canvas-box {
+  position: relative;
+  width: 196px;
+  height: 196px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .image-doll-sprite {
-  max-height: 196px;
-  max-width: 215px;
+  width: 196px;
+  height: 196px;
   object-fit: contain;
   filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45));
   pointer-events: none;
+}
+
+/* Spinning Anime Spiral Eyes (@_@) glued directly ON the character's eyes! */
+.dizzy-eye-overlay {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+.dizzy-eye-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.spin-cw {
+  animation: eyeSpinCW 0.65s linear infinite;
+}
+
+.spin-ccw {
+  animation: eyeSpinCCW 0.65s linear infinite;
+}
+
+@keyframes eyeSpinCW {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes eyeSpinCCW {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
 }
 
 .sprite-layer {

@@ -4,6 +4,16 @@ use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct EyeCoords {
+    pub lx: f32,
+    pub ly: f32,
+    pub rx: f32,
+    pub ry: f32,
+    pub size: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AvatarDNA {
     pub name: String,
     #[serde(default)]
@@ -12,6 +22,8 @@ pub struct AvatarDNA {
     pub sprite_layout: Option<String>,
     #[serde(default)]
     pub motion_profile: Option<String>,
+    #[serde(default)]
+    pub eye_coords: Option<EyeCoords>,
     #[serde(default)]
     pub remove_solid_bg: Option<bool>,
     #[serde(default)]
