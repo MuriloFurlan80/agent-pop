@@ -117,12 +117,13 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     }, 3400);
   };
 
-  const finishDragCheck = (fromMouseMove = false) => {
+  const finishDragCheck = (fromClick = false) => {
     const p = phys.current;
     if (!p.isDraggingWindow) return;
     const heldMs = performance.now() - p.dragStartedAt;
-    // Ignore stray initial mousemove/pointerenter events firing right as startWindowDrag() starts
-    if (fromMouseMove && heldMs < 220) return;
+    // On GTK3/Wayland, startWindowDrag() fires a synthetic mouseup/focus at ~5ms right as KWin grabs the window!
+    // Ignore non-click events in the first 350ms so the 2s live drag timer isn't killed immediately.
+    if (!fromClick && heldMs < 350) return;
 
     if (dragDizzyTimerRef.current) {
       window.clearTimeout(dragDizzyTimerRef.current);
@@ -131,7 +132,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     p.isDraggingWindow = false;
     if (heldMs >= 2000) {
       triggerDizzy();
-    } else if (heldMs >= 160) {
+    } else if (heldMs >= 200) {
       p.jellyVel += 2.2;
       p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 65;
     }
@@ -283,18 +284,17 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       });
     }
 
-    // When OS window drag finishes (Wayland/X11/Windows), pointer re-enters or mouseup fires!
-    const onDragEnd = () => finishDragCheck(false);
-    const onEnterEnd = () => finishDragCheck(true);
-    window.addEventListener("pointerenter", onEnterEnd);
-    window.addEventListener("mouseup", onDragEnd);
-    window.addEventListener("focus", onEnterEnd);
+    // Real drag completion on Wayland/X11/Windows (ignoring synthetic <350ms GTK grab events)
+    const onPossibleDragEnd = () => finishDragCheck(false);
+    window.addEventListener("pointerenter", onPossibleDragEnd);
+    window.addEventListener("mouseup", onPossibleDragEnd);
+    window.addEventListener("focus", onPossibleDragEnd);
 
     return () => {
       unlistenMove?.();
-      window.removeEventListener("pointerenter", onEnterEnd);
-      window.removeEventListener("mouseup", onDragEnd);
-      window.removeEventListener("focus", onEnterEnd);
+      window.removeEventListener("pointerenter", onPossibleDragEnd);
+      window.removeEventListener("mouseup", onPossibleDragEnd);
+      window.removeEventListener("focus", onPossibleDragEnd);
     };
   }, []);
 
@@ -317,7 +317,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       const el = stageRef.current;
       const p = phys.current;
       if (p.isDraggingWindow) {
-        finishDragCheck(true);
+        finishDragCheck(false);
       }
 
       if (el) {
@@ -327,18 +327,21 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         p.targetRx = -ny * 10;
         p.targetRy = nx * 14;
 
-        // Track continuous mouse movement over the mascot (needs >= 5.0 seconds to trigger dizzy!)
+        // Track continuous mouse movement over the mascot (supports 1000Hz gaming mice with tiny per-event deltas!)
         const inside =
-          e.clientX >= r.left - 12 &&
-          e.clientX <= r.right + 12 &&
-          e.clientY >= r.top - 12 &&
-          e.clientY <= r.bottom + 12;
+          e.clientX >= r.left - 18 &&
+          e.clientX <= r.right + 18 &&
+          e.clientY >= r.top - 18 &&
+          e.clientY <= r.bottom + 18;
 
         if (inside && p.hasLast && !p.isDraggingWindow) {
           const moveDist = Math.hypot(e.clientX - p.lastX, e.clientY - p.lastY);
-          if (moveDist > 5) {
+          if (moveDist > 0.5) {
             const now = performance.now();
-            const gapSec = p.lastHoverMoveAt > 0 ? Math.min(0.15, (now - p.lastHoverMoveAt) / 1000) : 0.02;
+            const gapSec =
+              p.lastHoverMoveAt > 0
+                ? Math.min(0.18, (now - p.lastHoverMoveAt) / 1000)
+                : 0.016;
             p.hoverMoveSeconds += gapSec;
             p.lastHoverMoveAt = now;
             if (p.hoverMoveSeconds >= 5.0) {
@@ -564,6 +567,8 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       }}
       onMouseDown={handleMouseDown}
       onClick={() => {
+        // A quick click (without dragging) cancels the 2s drag timer immediately
+        finishDragCheck(true);
         phys.current.jellyVel += 2.6;
         onAvatarClick?.();
       }}
