@@ -73,7 +73,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   onDizzyRef.current = onDizzyTrigger;
   onDragReqRef.current = onRequestWindowDrag;
 
-  // Spring physics + live drag-hold timer + circular mouse-orbit dizzy detector
+  // Spring physics + 2s continuous click-drag timer + 5s continuous hover-movement timer
   const phys = useRef({
     swing: 0,
     swingVel: 0,
@@ -86,10 +86,10 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     lastX: 0,
     lastY: 0,
     hasLast: false,
-    // Circular orbit tracking ("girar o mouse em cima dele")
-    lastOrbitAngle: null as number | null,
-    orbitAccum: 0,
-    // Continuous OS drag tracking
+    // Hover continuous movement accumulator (requires >= 5.0s of active movement over mascot!)
+    hoverMoveSeconds: 0,
+    lastHoverMoveAt: 0,
+    // Continuous OS drag tracking (requires >= 2.0s of continuous click+drag!)
     isDraggingWindow: false,
     dragStartedAt: 0,
     lastWinX: typeof window !== "undefined" ? window.screenX : 0,
@@ -100,7 +100,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const dizzyClearTimerRef = useRef<number | null>(null);
 
   const triggerDizzy = () => {
-    phys.current.orbitAccum = 0;
+    phys.current.hoverMoveSeconds = 0;
     if (!dizzyRef.current) {
       dizzyRef.current = true;
       setIsDizzy(true);
@@ -117,18 +117,21 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     }, 3400);
   };
 
-  const finishDragCheck = () => {
+  const finishDragCheck = (fromMouseMove = false) => {
     const p = phys.current;
+    if (!p.isDraggingWindow) return;
+    const heldMs = performance.now() - p.dragStartedAt;
+    // Ignore stray initial mousemove/pointerenter events firing right as startWindowDrag() starts
+    if (fromMouseMove && heldMs < 220) return;
+
     if (dragDizzyTimerRef.current) {
       window.clearTimeout(dragDizzyTimerRef.current);
       dragDizzyTimerRef.current = null;
     }
-    if (!p.isDraggingWindow) return;
     p.isDraggingWindow = false;
-    const heldMs = performance.now() - p.dragStartedAt;
-    if (heldMs >= 1100) {
+    if (heldMs >= 2000) {
       triggerDizzy();
-    } else if (heldMs >= 140) {
+    } else if (heldMs >= 160) {
       p.jellyVel += 2.2;
       p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 65;
     }
@@ -281,15 +284,17 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     }
 
     // When OS window drag finishes (Wayland/X11/Windows), pointer re-enters or mouseup fires!
-    window.addEventListener("pointerenter", finishDragCheck);
-    window.addEventListener("mouseup", finishDragCheck);
-    window.addEventListener("focus", finishDragCheck);
+    const onDragEnd = () => finishDragCheck(false);
+    const onEnterEnd = () => finishDragCheck(true);
+    window.addEventListener("pointerenter", onEnterEnd);
+    window.addEventListener("mouseup", onDragEnd);
+    window.addEventListener("focus", onEnterEnd);
 
     return () => {
       unlistenMove?.();
-      window.removeEventListener("pointerenter", finishDragCheck);
-      window.removeEventListener("mouseup", finishDragCheck);
-      window.removeEventListener("focus", finishDragCheck);
+      window.removeEventListener("pointerenter", onEnterEnd);
+      window.removeEventListener("mouseup", onDragEnd);
+      window.removeEventListener("focus", onEnterEnd);
     };
   }, []);
 
@@ -311,46 +316,42 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     const onMouseMove = (e: MouseEvent) => {
       const el = stageRef.current;
       const p = phys.current;
+      if (p.isDraggingWindow) {
+        finishDragCheck(true);
+      }
+
       if (el) {
         const r = el.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
         const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1));
         const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1));
         p.targetRx = -ny * 10;
         p.targetRy = nx * 14;
 
-        // Detect deliberate circular mouse spinning around the mascot ("girar o mouse em cima dele")
-        const distCenter = Math.hypot(e.clientX - cx, e.clientY - cy);
-        if (distCenter > 10 && distCenter < Math.max(r.width, r.height) * 0.9) {
-          const angle = Math.atan2(e.clientY - cy, e.clientX - cx);
-          if (p.lastOrbitAngle !== null) {
-            let dAng = angle - p.lastOrbitAngle;
-            if (dAng > Math.PI) dAng -= Math.PI * 2;
-            if (dAng < -Math.PI) dAng += Math.PI * 2;
-            if (Math.abs(dAng) < 1.2) {
-              p.orbitAccum += dAng;
-              // ~1.7 full circles in either direction triggers Dizzy Mode!
-              if (Math.abs(p.orbitAccum) >= Math.PI * 3.4) {
-                triggerDizzy();
-              }
+        // Track continuous mouse movement over the mascot (needs >= 5.0 seconds to trigger dizzy!)
+        const inside =
+          e.clientX >= r.left - 12 &&
+          e.clientX <= r.right + 12 &&
+          e.clientY >= r.top - 12 &&
+          e.clientY <= r.bottom + 12;
+
+        if (inside && p.hasLast && !p.isDraggingWindow) {
+          const moveDist = Math.hypot(e.clientX - p.lastX, e.clientY - p.lastY);
+          if (moveDist > 5) {
+            const now = performance.now();
+            const gapSec = p.lastHoverMoveAt > 0 ? Math.min(0.15, (now - p.lastHoverMoveAt) / 1000) : 0.02;
+            p.hoverMoveSeconds += gapSec;
+            p.lastHoverMoveAt = now;
+            if (p.hoverMoveSeconds >= 5.0) {
+              triggerDizzy();
             }
           }
-          p.lastOrbitAngle = angle;
-        } else {
-          p.lastOrbitAngle = null;
         }
-      }
-
-      if (p.isDraggingWindow) {
-        // Pointer movement inside window means OS drag just ended
-        finishDragCheck();
       }
 
       if (p.hasLast) {
         const dx = e.clientX - p.lastX;
         const dy = e.clientY - p.lastY;
-        // Gentle reactive sway on hover — NEVER triggers dizzy without clicking & dragging!
+        // Gentle reactive sway on hover
         p.swingVel += Math.max(-28, Math.min(28, dx * 0.35));
         p.jellyVel += Math.max(-1.0, Math.min(1.0, -dy * 0.01));
       }
@@ -466,9 +467,9 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         baseSquash += Math.sin(t * 10) * 0.08;
       }
 
-      // Decay circular orbit accumulator gently so normal mouse movement never misfires
-      if (Math.abs(p.orbitAccum) > 0.01) {
-        p.orbitAccum *= Math.max(0, 1 - dt * 1.4);
+      // Decay hover timer when mouse stops moving for > 0.35s so normal use never accumulates
+      if (p.hoverMoveSeconds > 0 && now - p.lastHoverMoveAt > 350) {
+        p.hoverMoveSeconds = Math.max(0, p.hoverMoveSeconds - dt * 1.8);
       }
 
       // Dizzy wobbly anime spiral sway!
@@ -540,7 +541,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     p.jellyVel -= 2.8;
     p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 75;
 
-    // Trigger dizzy LIVE if user keeps holding & dragging for >= 1.15s (works on Wayland too!)
+    // Trigger dizzy LIVE after 2.0s of continuous click-and-drag!
     if (dragDizzyTimerRef.current) {
       window.clearTimeout(dragDizzyTimerRef.current);
     }
@@ -548,7 +549,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       if (phys.current.isDraggingWindow) {
         triggerDizzy();
       }
-    }, 1150);
+    }, 2000);
 
     onDragReqRef.current?.();
   };
