@@ -73,7 +73,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   onDizzyRef.current = onDizzyTrigger;
   onDragReqRef.current = onRequestWindowDrag;
 
-  // Spring physics + clean click-hold-drag dizzy timer (zero interference with dragging or hover!)
+  // Spring physics + live drag-hold timer + circular mouse-orbit dizzy detector
   const phys = useRef({
     swing: 0,
     swingVel: 0,
@@ -86,20 +86,32 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     lastX: 0,
     lastY: 0,
     hasLast: false,
+    // Circular orbit tracking ("girar o mouse em cima dele")
+    lastOrbitAngle: null as number | null,
+    orbitAccum: 0,
+    // Continuous OS drag tracking
     isDraggingWindow: false,
     dragStartedAt: 0,
     lastWinX: typeof window !== "undefined" ? window.screenX : 0,
     lastWinY: typeof window !== "undefined" ? window.screenY : 0,
   });
 
+  const dragDizzyTimerRef = useRef<number | null>(null);
+  const dizzyClearTimerRef = useRef<number | null>(null);
+
   const triggerDizzy = () => {
-    if (dizzyRef.current) return;
-    dizzyRef.current = true;
-    setIsDizzy(true);
-    phys.current.jellyVel += 3.2;
-    phys.current.swingVel += (Math.random() > 0.5 ? 1 : -1) * 145;
-    onDizzyRef.current?.();
-    window.setTimeout(() => {
+    phys.current.orbitAccum = 0;
+    if (!dizzyRef.current) {
+      dizzyRef.current = true;
+      setIsDizzy(true);
+      phys.current.jellyVel += 3.2;
+      phys.current.swingVel += (Math.random() > 0.5 ? 1 : -1) * 145;
+      onDizzyRef.current?.();
+    }
+    if (dizzyClearTimerRef.current) {
+      window.clearTimeout(dizzyClearTimerRef.current);
+    }
+    dizzyClearTimerRef.current = window.setTimeout(() => {
       dizzyRef.current = false;
       setIsDizzy(false);
     }, 3400);
@@ -107,14 +119,16 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
   const finishDragCheck = () => {
     const p = phys.current;
+    if (dragDizzyTimerRef.current) {
+      window.clearTimeout(dragDizzyTimerRef.current);
+      dragDizzyTimerRef.current = null;
+    }
     if (!p.isDraggingWindow) return;
     p.isDraggingWindow = false;
     const heldMs = performance.now() - p.dragStartedAt;
     if (heldMs >= 1100) {
-      // User held & dragged the mascot continuously -> Dizzy landing (@_@)!
       triggerDizzy();
-    } else if (heldMs >= 160) {
-      // Short reposition -> cute subtle landing bounce (not dizzy)
+    } else if (heldMs >= 140) {
       p.jellyVel += 2.2;
       p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 65;
     }
@@ -299,10 +313,33 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       const p = phys.current;
       if (el) {
         const r = el.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
         const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / Math.max(1, r.width)) * 2 - 1));
         const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1));
         p.targetRx = -ny * 10;
         p.targetRy = nx * 14;
+
+        // Detect deliberate circular mouse spinning around the mascot ("girar o mouse em cima dele")
+        const distCenter = Math.hypot(e.clientX - cx, e.clientY - cy);
+        if (distCenter > 10 && distCenter < Math.max(r.width, r.height) * 0.9) {
+          const angle = Math.atan2(e.clientY - cy, e.clientX - cx);
+          if (p.lastOrbitAngle !== null) {
+            let dAng = angle - p.lastOrbitAngle;
+            if (dAng > Math.PI) dAng -= Math.PI * 2;
+            if (dAng < -Math.PI) dAng += Math.PI * 2;
+            if (Math.abs(dAng) < 1.2) {
+              p.orbitAccum += dAng;
+              // ~1.7 full circles in either direction triggers Dizzy Mode!
+              if (Math.abs(p.orbitAccum) >= Math.PI * 3.4) {
+                triggerDizzy();
+              }
+            }
+          }
+          p.lastOrbitAngle = angle;
+        } else {
+          p.lastOrbitAngle = null;
+        }
       }
 
       if (p.isDraggingWindow) {
@@ -429,6 +466,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         baseSquash += Math.sin(t * 10) * 0.08;
       }
 
+      // Decay circular orbit accumulator gently so normal mouse movement never misfires
+      if (Math.abs(p.orbitAccum) > 0.01) {
+        p.orbitAccum *= Math.max(0, 1 - dt * 1.4);
+      }
+
       // Dizzy wobbly anime spiral sway!
       if (dizzyRef.current) {
         tx += Math.sin(t * 9.5) * 9.0;
@@ -497,6 +539,17 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     // Instant squishy grab feedback + IMMEDIATE native OS drag across all monitors!
     p.jellyVel -= 2.8;
     p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 75;
+
+    // Trigger dizzy LIVE if user keeps holding & dragging for >= 1.15s (works on Wayland too!)
+    if (dragDizzyTimerRef.current) {
+      window.clearTimeout(dragDizzyTimerRef.current);
+    }
+    dragDizzyTimerRef.current = window.setTimeout(() => {
+      if (phys.current.isDraggingWindow) {
+        triggerDizzy();
+      }
+    }, 1150);
+
     onDragReqRef.current?.();
   };
 
