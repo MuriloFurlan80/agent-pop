@@ -374,6 +374,69 @@ textarea {
   opacity: 1;
 }
 
+.image-doll-wrap.is-blinking .image-doll-sprite {
+  filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.45)) brightness(0.96);
+  transform: scaleY(0.95);
+  transition: transform 0.06s ease-out;
+}
+
+/* Anime Dizzy Swirls FX */
+.dizzy-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+
+.dizzy-swirl {
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  animation: spinSwirl 1.1s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(251, 113, 133, 0.65));
+}
+
+.dizzy-swirl.s1 {
+  top: 22px;
+  left: 16px;
+}
+
+.dizzy-swirl.s2 {
+  top: 16px;
+  right: 18px;
+  width: 26px;
+  height: 26px;
+  animation-direction: reverse;
+}
+
+.dizzy-swirl.s3 {
+  bottom: 44px;
+  right: 12px;
+  width: 22px;
+  height: 22px;
+}
+
+.dizzy-halo-stars {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 13px;
+  color: #fde047;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.85);
+  animation: orbitHalo 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes spinSwirl {
+  from { transform: rotate(0deg) scale(0.95); }
+  to { transform: rotate(360deg) scale(1.06); }
+}
+
+@keyframes orbitHalo {
+  from { transform: translateX(-56%) rotate(-8deg); }
+  to { transform: translateX(-44%) rotate(8deg); }
+}
+
 .doll-idle .image-doll-sprite {
   animation: dollFloat 3.1s ease-in-out infinite;
 }

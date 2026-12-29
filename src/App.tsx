@@ -960,6 +960,9 @@ export function App() {
               state={avatarState}
               micLevel={micLevel}
               compact={config.compactMode}
+              onDizzyTrigger={() => {
+                showBubble("Aii... fiquei tonto!! 😵‍💫", 3200);
+              }}
               onProcessed={(info) => {
                 setDetectedLayout(info.detectedLayout);
                 setProcessedFrames(info.frames);

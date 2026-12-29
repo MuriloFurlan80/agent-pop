@@ -8,6 +8,7 @@ interface ImagePopAvatarProps {
   micLevel?: number;
   compact?: boolean;
   onAvatarClick?: () => void;
+  onDizzyTrigger?: () => void;
   onProcessed?: (info: {
     detectedLayout: ImageSpriteLayout;
     hasCleanBackground: boolean;
@@ -42,10 +43,14 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   micLevel = 0,
   compact = false,
   onAvatarClick,
+  onDizzyTrigger,
   onProcessed,
 }) => {
   const [frames, setFrames] = useState<Record<string, string>>({});
   const [resolvedLayout, setResolvedLayout] = useState<ImageSpriteLayout>("single");
+  const [isDizzy, setIsDizzy] = useState(false);
+  const [liveFrameOverride, setLiveFrameOverride] = useState<string | null>(null);
+  const [isBlinking, setIsBlinking] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dollWrapRef = useRef<HTMLDivElement | null>(null);
@@ -55,32 +60,140 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const stateRef = useRef<AvatarState>(state);
   const micRef = useRef<number>(micLevel);
   const profileRef = useRef<MotionProfile>(dna.motionProfile || "winged");
+  const dizzyRef = useRef<boolean>(false);
+  const onDizzyRef = useRef(onDizzyTrigger);
   stateRef.current = state;
   micRef.current = micLevel;
   profileRef.current = dna.motionProfile || "winged";
+  dizzyRef.current = isDizzy;
+  onDizzyRef.current = onDizzyTrigger;
 
-  // Spring physics state (runs at 60fps without React re-renders!)
+  // Spring physics + shake-to-dizzy accumulator (runs at 60fps!)
   const phys = useRef({
-    // Pendulum swing angle (degrees) + angular velocity
     swing: 0,
     swingVel: 0,
-    // Jelly squash/stretch delta (positive = stretch tall, negative = squash wide)
     jelly: 0,
     jellyVel: 0,
-    // 3D look tilt (smoothed)
     rx: 0,
     ry: 0,
     targetRx: 0,
     targetRy: 0,
-    // Pointer velocity tracking for anime wobble when shaking/dragging
     lastX: 0,
     lastY: 0,
+    lastDxSign: 0,
+    shakeScore: 0,
     hasLast: false,
     isPointerDown: false,
-    // Window position tracking (so dragging the Tauri window ALSO wobbles the doll!)
     lastWinX: typeof window !== "undefined" ? window.screenX : 0,
     lastWinY: typeof window !== "undefined" ? window.screenY : 0,
   });
+
+  const triggerDizzy = () => {
+    if (dizzyRef.current) return;
+    dizzyRef.current = true;
+    setIsDizzy(true);
+    phys.current.shakeScore = 0;
+    onDizzyRef.current?.();
+    window.setTimeout(() => {
+      dizzyRef.current = false;
+      setIsDizzy(false);
+    }, 3400);
+  };
+
+  // Living micro-animations:
+  // 1) Lip-sync mouth & arm movement when speaking (alternates open-mouth 1,1 <-> closed 0,0/1,0!)
+  // 2) Alive idle curiosity glance (periodically peeks at 1,0 then returns to 0,0)
+  // 3) Natural periodic blink pulse
+  useEffect(() => {
+    if (resolvedLayout !== "grid-2x2") {
+      setLiveFrameOverride(null);
+      return;
+    }
+
+    if (state === "speaking") {
+      let toggle = true;
+      setLiveFrameOverride("1,1");
+      const id = window.setInterval(() => {
+        toggle = !toggle;
+        setLiveFrameOverride(toggle ? "1,1" : "1,0");
+      }, 190);
+      return () => {
+        window.clearInterval(id);
+        setLiveFrameOverride(null);
+      };
+    }
+
+    if (state === "listening") {
+      let toggle = true;
+      setLiveFrameOverride("1,0");
+      const id = window.setInterval(() => {
+        if (micRef.current > 0.14) {
+          toggle = !toggle;
+          setLiveFrameOverride(toggle ? "1,0" : "0,0");
+        } else {
+          setLiveFrameOverride("1,0");
+        }
+      }, 260);
+      return () => {
+        window.clearInterval(id);
+        setLiveFrameOverride(null);
+      };
+    }
+
+    if (state === "idle") {
+      let cancelled = false;
+      let timerA: number;
+      let timerB: number;
+      const scheduleFidget = () => {
+        const delay = 4200 + Math.random() * 4200;
+        timerA = window.setTimeout(() => {
+          if (cancelled || dizzyRef.current) return;
+          // Cute brief head-tilt / ear-perk curious glance
+          setLiveFrameOverride("1,0");
+          timerB = window.setTimeout(() => {
+            if (!cancelled) {
+              setLiveFrameOverride(null);
+              scheduleFidget();
+            }
+          }, 1150);
+        }, delay);
+      };
+      scheduleFidget();
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timerA);
+        window.clearTimeout(timerB);
+        setLiveFrameOverride(null);
+      };
+    }
+
+    setLiveFrameOverride(null);
+  }, [state, resolvedLayout]);
+
+  // Natural rhythmic eye-blink micro-squash across ALL mascots
+  useEffect(() => {
+    let cancelled = false;
+    let t1: number;
+    let t2: number;
+    const scheduleBlink = () => {
+      t1 = window.setTimeout(() => {
+        if (cancelled) return;
+        setIsBlinking(true);
+        t2 = window.setTimeout(() => {
+          if (!cancelled) {
+            setIsBlinking(false);
+            scheduleBlink();
+          }
+        }, 125);
+      }, 2800 + Math.random() * 3200);
+    };
+    scheduleBlink();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, []);
 
   const layoutMode = dna.spriteLayout || "auto";
   const removeBg = dna.removeSolidBg ?? true;
@@ -179,10 +292,29 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       if (p.hasLast) {
         const dx = e.clientX - p.lastX;
         const dy = e.clientY - p.lastY;
-        const boost = p.isPointerDown ? 2.8 : 0.48;
-        // Horizontal mouse velocity drives anime pendulum sway & jelly shear!
-        p.swingVel += Math.max(-45, Math.min(45, dx * boost));
+        const boost = p.isPointerDown ? 2.8 : 0.55;
+        p.swingVel += Math.max(-48, Math.min(48, dx * boost));
         p.jellyVel += Math.max(-1.6, Math.min(1.6, -dy * (p.isPointerDown ? 0.055 : 0.012)));
+
+        // Detect rapid side-to-side shaking over the mascot -> triggers DIZZY state!
+        if (Math.abs(dx) > 14 && el) {
+          const r = el.getBoundingClientRect();
+          const inside =
+            e.clientX >= r.left - 30 &&
+            e.clientX <= r.right + 30 &&
+            e.clientY >= r.top - 30 &&
+            e.clientY <= r.bottom + 30;
+          if (inside) {
+            const sign = dx > 0 ? 1 : -1;
+            if (p.lastDxSign !== 0 && sign !== p.lastDxSign) {
+              p.shakeScore += 1.4;
+              if (p.shakeScore >= 6.5) {
+                triggerDizzy();
+              }
+            }
+            p.lastDxSign = sign;
+          }
+        }
       }
       p.lastX = e.clientX;
       p.lastY = e.clientY;
@@ -301,6 +433,17 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         baseSquash += Math.sin(t * 10) * 0.08;
       }
 
+      // Decay shake score smoothly when user stops shaking
+      p.shakeScore = Math.max(0, p.shakeScore - dt * 2.4);
+
+      // Dizzy wobbly anime spiral sway!
+      if (dizzyRef.current) {
+        tx += Math.sin(t * 9.5) * 9.0;
+        ty += Math.cos(t * 9.5) * 5.0;
+        baseRot += Math.sin(t * 8.0) * 14.5;
+        baseSquash += Math.sin(t * 12.0) * 0.07;
+      }
+
       const totalRot = baseRot + p.swing;
       const totalSquash = baseSquash + p.jelly;
       const scaleX = 1 - totalSquash * 0.85;
@@ -342,7 +485,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
   const isGrid = resolvedLayout === "grid-2x2";
   const [qx, qy] = quadrantForState(state);
-  const activeKey = isGrid ? `${qx},${qy}` : "single";
+  const activeKey = isGrid
+    ? isDizzy
+      ? "0,1"
+      : liveFrameOverride || `${qx},${qy}`
+    : "single";
 
   const handleMouseDown = () => {
     const p = phys.current;
@@ -372,14 +519,48 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         <div ref={waveRef} className="image-voice-wave" />
       )}
 
-      {(state === "thinking" || state === "executing") && (
+      {(state === "thinking" || state === "executing") && !isDizzy && (
         <div className="image-orbit-ring">
           <span className="orbit-gem" />
           <span className="orbit-gem g2" />
         </div>
       )}
 
-      <div ref={dollWrapRef} className="image-doll-wrap">
+      {/* Anime Dizzy Swirls & Orbiting Stars when shaken side-to-side! */}
+      {isDizzy && (
+        <div className="dizzy-fx-layer" aria-hidden="true">
+          <svg className="dizzy-swirl s1" viewBox="0 0 40 40">
+            <path
+              d="M20 20 m0 -2 a2 2 0 1 1 0 4 a5 5 0 1 1 0 -10 a8 8 0 1 1 0 16 a11 11 0 1 1 0 -22 a14 14 0 1 1 0 28"
+              fill="none"
+              stroke="#fb7185"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+            />
+          </svg>
+          <svg className="dizzy-swirl s2" viewBox="0 0 40 40">
+            <path
+              d="M20 20 m0 -2 a2 2 0 1 1 0 4 a5 5 0 1 1 0 -10 a8 8 0 1 1 0 16 a11 11 0 1 1 0 -22"
+              fill="none"
+              stroke="#fbbf24"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+            />
+          </svg>
+          <svg className="dizzy-swirl s3" viewBox="0 0 40 40">
+            <path
+              d="M20 20 m0 -2 a2 2 0 1 1 0 4 a5 5 0 1 1 0 -10 a8 8 0 1 1 0 16"
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2.8"
+              strokeLinecap="round"
+            />
+          </svg>
+          <div className="dizzy-halo-stars">✦ 😵‍💫 ✦</div>
+        </div>
+      )}
+
+      <div ref={dollWrapRef} className={`image-doll-wrap ${isBlinking ? "is-blinking" : ""}`}>
         {isGrid ? (
           // Render all 4 normalized layers with smooth opacity crossfade so pose switches are buttery fluid!
           (["0,0", "1,0", "0,1", "1,1"] as const).map((k) =>
