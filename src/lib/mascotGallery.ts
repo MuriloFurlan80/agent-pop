@@ -176,26 +176,6 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     auraColor: "#eab308",
     bgThreshold: 38,
   },
-  {
-    id: "kero",
-    name: "Kero-chan",
-    subtitle: "2×2 • Alado Live2D (4 poses)",
-    assetUrl: "/mascots/kero-2x2.png",
-    layout: "grid-2x2",
-    motionProfile: "winged",
-    eyeCoords: { lx: 35.5, ly: 38.5, rx: 63.0, ry: 38.5, size: 14.5, w: 15.0, h: 17.8 },
-    rigProfile: {
-      lidColor: "#f7c95c",
-      lashColor: "#442816",
-      wingStartX: 0.2,
-      wingYMin: 0.34,
-      wingYMax: 0.66,
-      wingFlapAmp: 0.088,
-      neckY: 0.48,
-    },
-    auraColor: "#facc15",
-    bgThreshold: 14,
-  },
 ];
 
 export function findBuiltinMascotByName(name?: string): BuiltinMascot | undefined {
