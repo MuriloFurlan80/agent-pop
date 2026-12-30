@@ -20,6 +20,7 @@ import {
   AvatarDNA,
   AvatarRenderMode,
   AvatarState,
+  ExpressionTestKind,
   EyeStyle,
   EyewearStyle,
   HairStyle,
@@ -57,6 +58,7 @@ interface SettingsModalProps {
   onSelectBuiltinMascot: (mascot: BuiltinMascot) => void;
   onGeneratePop: (prompt: string, useAttachedRef: boolean, format: GemPopFormat) => Promise<void>;
   onPreviewState: (state: AvatarState) => void;
+  onPreviewExpression: (kind: ExpressionTestKind) => void;
   isModelingPhoto: boolean;
   isGeneratingPop: boolean;
 }
@@ -72,6 +74,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSelectBuiltinMascot,
   onGeneratePop,
   onPreviewState,
+  onPreviewExpression,
   isModelingPhoto,
   isGeneratingPop,
 }) => {
@@ -490,31 +493,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Live 4-state preview strip */}
-              {config.avatar.renderMode === "image" &&
-                detectedLayout === "grid-2x2" &&
-                processedFrames["0,0"] && (
-                  <div className="sheet-preview-strip">
-                    {(
-                      [
-                        ["0,0", "Ocioso", "idle"],
-                        ["1,0", "Ouvindo", "listening"],
-                        ["0,1", "Pensando", "thinking"],
-                        ["1,1", "Falando", "speaking"],
-                      ] as Array<[string, string, AvatarState]>
-                    ).map(([key, label, st]) => (
-                      <button
-                        key={key}
-                        className="sheet-cell-btn"
-                        onClick={() => onPreviewState(st)}
-                        title={`Testar estado "${label}"`}
-                      >
-                        <img src={processedFrames[key]} alt={label} />
-                        <span>{label}</span>
-                      </button>
-                    ))}
+              {/* Live 4-state preview strip + Live2D facial expression tests */}
+              {config.avatar.renderMode === "image" && (
+                <div className="form-stack" style={{ gap: 6 }}>
+                  {detectedLayout === "grid-2x2" && processedFrames["0,0"] && (
+                    <div className="sheet-preview-strip">
+                      {(
+                        [
+                          ["0,0", "Ocioso", "idle"],
+                          ["1,0", "Ouvindo", "listening"],
+                          ["0,1", "Pensando", "thinking"],
+                          ["1,1", "Falando", "speaking"],
+                        ] as Array<[string, string, AvatarState]>
+                      ).map(([key, label, st]) => (
+                        <button
+                          key={key}
+                          className="sheet-cell-btn"
+                          onClick={() => onPreviewState(st)}
+                          title={`Testar estado "${label}"`}
+                        >
+                          <img src={processedFrames[key]} alt={label} />
+                          <span>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="inline-row">
+                    <button
+                      className="btn-secondary"
+                      style={{ flex: 1, justifyContent: "center", padding: "5px 6px" }}
+                      onClick={() => onPreviewExpression("wink")}
+                    >
+                      Piscadinha ;)
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      style={{ flex: 1, justifyContent: "center", padding: "5px 6px" }}
+                      onClick={() => onPreviewExpression("happy-eyes")}
+                    >
+                      Feliz ^_^
+                    </button>
+                    <button
+                      className="btn-secondary"
+                      style={{ flex: 1, justifyContent: "center", padding: "5px 6px" }}
+                      onClick={() => onPreviewExpression("dizzy")}
+                    >
+                      Tonto @_@
+                    </button>
                   </div>
-                )}
+                </div>
+              )}
 
               {/* Name & Physics */}
               <div className="grid-2">

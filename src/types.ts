@@ -44,12 +44,29 @@ export interface EyeCoords {
   size: number;
 }
 
+export interface MascotRigProfile {
+  /** Exact eyelid skin/fur color for native blinking & winking */
+  lidColor: string;
+  /** Horizontal distance from center (0..0.5) where wings/ears/antennae begin flapping */
+  wingStartX: number;
+  /** Vertical UV band [0=bottom, 1=top] for wing/ear/antennae flapping */
+  wingYMin: number;
+  wingYMax: number;
+  /** Flap amplitude in UV units */
+  wingFlapAmp: number;
+  /** Neck vertical UV threshold [0=bottom, 1=top] above which head tilts independently */
+  neckY: number;
+}
+
+export type ExpressionTestKind = "wink" | "happy-eyes" | "dizzy";
+
 export interface AvatarDNA {
   name: string;
   renderMode?: AvatarRenderMode;
   spriteLayout?: ImageSpriteLayout;
   motionProfile?: MotionProfile;
   eyeCoords?: EyeCoords;
+  rigProfile?: MascotRigProfile;
   removeSolidBg?: boolean;
   bgThreshold?: number;
   skinColor: string;

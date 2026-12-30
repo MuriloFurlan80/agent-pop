@@ -29,6 +29,7 @@ import {
   AvatarDNA,
   AvatarState,
   ChatMessage,
+  ExpressionTestKind,
   ImageSpriteLayout,
 } from "./types";
 import { DEFAULT_CONFIG, PROVIDER_DEFAULTS } from "./lib/avatarPresets";
@@ -90,6 +91,10 @@ export function App() {
   const [detectedLayout, setDetectedLayout] = useState<ImageSpriteLayout>("single");
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
+  const [expressionTrigger, setExpressionTrigger] = useState<{
+    kind: ExpressionTestKind;
+    seq: number;
+  } | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -636,6 +641,7 @@ export function App() {
           spriteLayout: mascot.layout,
           motionProfile: mascot.motionProfile,
           eyeCoords: mascot.eyeCoords,
+          rigProfile: mascot.rigProfile,
           removeSolidBg: true,
           bgThreshold: mascot.bgThreshold ?? 38,
           auraColor: mascot.auraColor,
@@ -873,6 +879,7 @@ export function App() {
               state={avatarState}
               micLevel={micLevel}
               compact={config.compactMode}
+              expressionTrigger={expressionTrigger}
               onRequestWindowDrag={() => startWindowDrag()}
               onDizzyTrigger={() => {
                 showBubble("Aii... fiquei tonto!! 😵‍💫", 3400);
@@ -1218,6 +1225,9 @@ export function App() {
           onSelectBuiltinMascot={handleSelectBuiltinMascot}
           onGeneratePop={handleGeneratePop}
           onPreviewState={handlePreviewState}
+          onPreviewExpression={(kind) =>
+            setExpressionTrigger({ kind, seq: Date.now() })
+          }
           isModelingPhoto={isModelingPhoto}
           isGeneratingPop={isGeneratingPop}
         />

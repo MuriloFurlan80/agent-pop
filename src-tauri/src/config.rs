@@ -14,6 +14,17 @@ pub struct EyeCoords {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MascotRigProfile {
+    pub lid_color: String,
+    pub wing_start_x: f32,
+    pub wing_y_min: f32,
+    pub wing_y_max: f32,
+    pub wing_flap_amp: f32,
+    pub neck_y: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AvatarDNA {
     pub name: String,
     #[serde(default)]
@@ -24,6 +35,8 @@ pub struct AvatarDNA {
     pub motion_profile: Option<String>,
     #[serde(default)]
     pub eye_coords: Option<EyeCoords>,
+    #[serde(default)]
+    pub rig_profile: Option<MascotRigProfile>,
     #[serde(default)]
     pub remove_solid_bg: Option<bool>,
     #[serde(default)]
