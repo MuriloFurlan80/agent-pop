@@ -346,9 +346,16 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     if (baseFrame) {
       const curEyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
       const curRig = dna.rigProfile || resolveRigProfileForName(dna.name);
-      sampleEyeGradientsFromFrame(baseFrame, curEyes, curRig.lidColor).then(
-        setEyeGrads
-      );
+      if (curRig.lidGradientOverride) {
+        setEyeGrads({
+          left: curRig.lidGradientOverride,
+          right: curRig.lidGradientOverride,
+        });
+      } else {
+        sampleEyeGradientsFromFrame(baseFrame, curEyes, curRig.lidColor).then(
+          setEyeGrads
+        );
+      }
     }
 
     return () => {
@@ -366,10 +373,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     if (state === "speaking") {
       let toggle = true;
       setLiveFrameOverride("1,1");
+      // Smoother conversational cadence (290ms) so GPU crossfade blends organically
       const id = window.setInterval(() => {
         toggle = !toggle;
         setLiveFrameOverride(toggle ? "1,1" : "1,0");
-      }, 190);
+      }, 290);
       return () => {
         window.clearInterval(id);
         setLiveFrameOverride(null);
@@ -380,13 +388,13 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       let toggle = true;
       setLiveFrameOverride("1,0");
       const id = window.setInterval(() => {
-        if (micRef.current > 0.14) {
+        if (micRef.current > 0.16) {
           toggle = !toggle;
           setLiveFrameOverride(toggle ? "1,0" : "0,0");
         } else {
           setLiveFrameOverride("1,0");
         }
-      }, 260);
+      }, 360);
       return () => {
         window.clearInterval(id);
         setLiveFrameOverride(null);
@@ -398,22 +406,22 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       let timerA: number;
       let timerB: number;
       const scheduleFidget = () => {
-        const delay = 4400 + Math.random() * 4400;
+        const delay = 5200 + Math.random() * 4800;
         timerA = window.setTimeout(() => {
           if (cancelled || dizzyRef.current) return;
-          if (Math.random() < 0.42) {
-            // Playful anime wink ;) just like the VTuber reference!
-            triggerWink(720);
+          if (Math.random() < 0.5) {
+            // Smooth playful anime wink ;) on straight-facing pose
+            triggerWink(780);
             scheduleFidget();
           } else {
-            // Curious attentive glance!
+            // Gentle curious look into 1,0 with long smooth crossfade
             setLiveFrameOverride("1,0");
             timerB = window.setTimeout(() => {
               if (!cancelled) {
                 setLiveFrameOverride(null);
                 scheduleFidget();
               }
-            }, 1150);
+            }, 1900);
           }
         }, delay);
       };
@@ -429,7 +437,10 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     setLiveFrameOverride(null);
   }, [state, resolvedLayout]);
 
-  // Natural rhythmic eyelid blinking (real eyelids in mascot's exact skin/fur color!)
+  // Natural rhythmic eyelid blinking — ONLY triggers when cleanly settled on straight "0,0" pose (zero snap!)
+  const liveOverrideRef = useRef<string | null>(null);
+  liveOverrideRef.current = liveFrameOverride;
+
   useEffect(() => {
     let cancelled = false;
     let t1: number;
@@ -437,18 +448,26 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     const scheduleBlink = () => {
       t1 = window.setTimeout(() => {
         if (cancelled) return;
-        if (!dizzyRef.current && !winkRef.current && !happyEyesRef.current) {
+        const canBlinkHere =
+          !rigRef.current.skipBlinkOverlay &&
+          !dizzyRef.current &&
+          !winkRef.current &&
+          !happyEyesRef.current &&
+          stateRef.current === "idle" &&
+          !liveOverrideRef.current;
+
+        if (canBlinkHere) {
           setIsBlinking(true);
           t2 = window.setTimeout(() => {
             if (!cancelled) {
               setIsBlinking(false);
               scheduleBlink();
             }
-          }, 145);
+          }, 260);
         } else {
           scheduleBlink();
         }
-      }, 2600 + Math.random() * 2800);
+      }, 2800 + Math.random() * 2600);
     };
     scheduleBlink();
     return () => {
@@ -507,14 +526,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     }
   }, [state]);
 
-  // Compute desired active sprite key
+  // Compute desired active sprite key (never snap mid-pose just to blink!)
   const isGrid = resolvedLayout === "grid-2x2";
   const [qx, qy] = quadrantForState(state);
-  const lockStraightForFacialOverlay = isDizzy || isWinking || isHappyEyes || isBlinking;
   const activeKey = isGrid
-    ? lockStraightForFacialOverlay && state === "idle"
-      ? "0,0"
-      : isDizzy
+    ? isDizzy
       ? "0,0"
       : liveFrameOverride || `${qx},${qy}`
     : "single";
@@ -574,6 +590,15 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
     let currentTexKey = "";
     let mixVal = 1.0;
+    // Continuous smoothed animation accumulators (eliminates ALL phase jumps & abrupt transitions!)
+    let wingPhase = 0;
+    let curWingSpeed = 4.6;
+    let curWingAmp = 0.06;
+    let curBodyX = 0;
+    let curBodyY = 0;
+    let curHeadTilt = 0;
+    let curHeadNodY = 0;
+    let curSquash = 0;
 
     // Pointer tracking + 5s continuous hover dizzy accumulator
     const onMouseMove = (e: MouseEvent) => {
@@ -645,7 +670,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       const profile = profileRef.current;
       const rig = rigRef.current;
 
-      // Crossfade WebGL texture smoothly when state/pose switches
+      // Smoothstep GPU crossfade (~420ms silky blend instead of abrupt 140ms jump!)
       const wantKey = desiredKeyRef.current;
       const texMap = texturesRef.current;
       const targetTex = texMap[wantKey] || texMap["0,0"] || texMap["single"];
@@ -662,8 +687,9 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         currentTexKey = wantKey;
       }
       if (mixVal < 1.0) {
-        mixVal = Math.min(1.0, mixVal + dt * 7.0);
-        mat.uniforms.uMix.value = mixVal;
+        mixVal = Math.min(1.0, mixVal + dt * 2.4);
+        // Cubic smoothstep ease-in-out!
+        mat.uniforms.uMix.value = mixVal * mixVal * (3.0 - 2.0 * mixVal);
       }
 
       // Spring-damper physics integration
@@ -678,83 +704,99 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       p.jellyVel += (-kJelly * p.jelly - dJelly * p.jellyVel) * dt;
       p.jelly = Math.max(-0.22, Math.min(0.24, p.jelly + p.jellyVel * dt));
 
-      p.lookX += (p.targetLookX - p.lookX) * Math.min(1, dt * 8);
-      p.lookY += (p.targetLookY - p.lookY) * Math.min(1, dt * 8);
+      p.lookX += (p.targetLookX - p.lookX) * Math.min(1, dt * 6.5);
+      p.lookY += (p.targetLookY - p.lookY) * Math.min(1, dt * 6.5);
 
       if (p.hoverMoveSeconds > 0 && now - p.lastHoverMoveAt > 350) {
         p.hoverMoveSeconds = Math.max(0, p.hoverMoveSeconds - dt * 1.8);
       }
 
-      // Compute Live2D parameters by species & live state
-      const breath = Math.sin(t * 2.5);
-      const wingSpeed =
+      // Target Live2D parameters by species & state — smoothly lerped + monotonic phase integration!
+      const breath = Math.sin(t * 2.3);
+      const targetWingSpeed =
         st === "speaking" || st === "happy"
-          ? 12.5
+          ? 10.5
           : st === "listening"
-          ? 8.5
+          ? 7.5
           : st === "executing"
-          ? 15.0
+          ? 12.5
           : profile === "winged"
-          ? 5.2
-          : 3.4;
-      const wingAmp =
+          ? 4.6
+          : 3.1;
+      const targetWingAmp =
         rig.wingFlapAmp *
         (st === "speaking" || st === "happy"
-          ? 1.55
+          ? 1.4
           : st === "listening"
-          ? 1.25 + mic * 0.8
-          : 1.0);
+          ? 1.2 + mic * 0.7
+          : 0.95);
 
-      // Spine bend + whole-body bob (in mesh space: -1..1)
-      let bodyY = 0;
-      let bodyX = 0;
-      let headTilt = Math.sin(t * 1.7) * 0.045 + p.lookX * 0.065;
-      let headNodY = -p.lookY * 0.04 + breath * 0.015;
-      let headShiftX = p.lookX * 0.055;
-      let squash = p.jelly + breath * 0.024;
+      const lerpK = Math.min(1, dt * 5.2);
+      curWingSpeed += (targetWingSpeed - curWingSpeed) * lerpK;
+      curWingAmp += (targetWingAmp - curWingAmp) * lerpK;
+      wingPhase += dt * curWingSpeed;
+
+      let tgtBodyY = 0;
+      let tgtBodyX = 0;
+      let tgtHeadTilt = Math.sin(t * 1.5) * 0.04 + p.lookX * 0.06;
+      let tgtHeadNodY = -p.lookY * 0.038 + breath * 0.014;
+      const headShiftX = p.lookX * 0.05;
+      let tgtSquash = p.jelly + breath * 0.022;
 
       if (profile === "winged") {
-        bodyY = Math.sin(t * 3.0) * 0.058;
-        bodyX = Math.sin(t * 1.8) * 0.032;
+        tgtBodyY = Math.sin(t * 2.8) * 0.052;
+        tgtBodyX = Math.sin(t * 1.6) * 0.028;
       } else if (profile === "biped") {
-        bodyX = Math.sin(t * 2.2) * 0.024;
-        bodyY = Math.abs(Math.sin(t * 2.2)) * 0.026;
+        tgtBodyX = Math.sin(t * 2.0) * 0.022;
+        tgtBodyY = Math.abs(Math.sin(t * 2.0)) * 0.024;
       } else if (profile === "quadruped") {
-        bodyY = breath * 0.016;
+        tgtBodyY = breath * 0.015;
       } else {
-        bodyY = Math.abs(Math.sin(t * 3.1)) * 0.045;
-        squash += Math.sin(t * 6.2) * 0.038;
+        tgtBodyY = Math.abs(Math.sin(t * 2.8)) * 0.04;
+        tgtSquash += Math.sin(t * 5.6) * 0.035;
       }
 
       if (st === "speaking") {
-        const beat = Math.sin(t * 13.5);
-        bodyY += Math.abs(beat) * 0.07;
-        headNodY += beat * 0.025;
-        headTilt += Math.sin(t * 4.0) * 0.06;
-        squash += beat * 0.055;
+        const beat = Math.sin(t * 11.0);
+        tgtBodyY += Math.abs(beat) * 0.058;
+        tgtHeadNodY += beat * 0.022;
+        tgtHeadTilt += Math.sin(t * 3.4) * 0.05;
+        tgtSquash += beat * 0.045;
       } else if (st === "listening") {
-        bodyY += 0.035 + mic * 0.08;
-        headTilt += 0.07 + Math.sin(t * 3.5) * 0.035;
-        squash += mic * 0.1;
+        tgtBodyY += 0.03 + mic * 0.075;
+        tgtHeadTilt += 0.06 + Math.sin(t * 3.2) * 0.03;
+        tgtSquash += mic * 0.09;
       } else if (st === "thinking") {
-        headTilt -= 0.085 + Math.sin(t * 1.8) * 0.03;
-        bodyY += 0.04 + Math.sin(t * 2.0) * 0.025;
+        tgtHeadTilt -= 0.075 + Math.sin(t * 1.6) * 0.028;
+        tgtBodyY += 0.035 + Math.sin(t * 1.8) * 0.022;
       } else if (st === "executing") {
-        bodyX += Math.sin(t * 20) * 0.018;
-        bodyY += Math.abs(Math.cos(t * 16)) * 0.03;
+        tgtBodyX += Math.sin(t * 16) * 0.015;
+        tgtBodyY += Math.abs(Math.cos(t * 13)) * 0.025;
       } else if (st === "happy") {
-        bodyY += Math.abs(Math.sin(t * 9.5)) * 0.1;
-        squash += Math.sin(t * 9.5) * 0.065;
+        tgtBodyY += Math.abs(Math.sin(t * 8.5)) * 0.085;
+        tgtSquash += Math.sin(t * 8.5) * 0.055;
       }
 
       if (dizzyRef.current) {
-        bodyX += Math.sin(t * 9.0) * 0.08;
-        bodyY += Math.cos(t * 9.0) * 0.04;
-        headTilt += Math.sin(t * 8.0) * 0.24;
-        squash += Math.sin(t * 12.0) * 0.055;
+        tgtBodyX += Math.sin(t * 8.5) * 0.075;
+        tgtBodyY += Math.cos(t * 8.5) * 0.038;
+        tgtHeadTilt += Math.sin(t * 7.5) * 0.22;
+        tgtSquash += Math.sin(t * 11.0) * 0.05;
       }
 
-      const spineBend = (p.swing * Math.PI) / 180 * 0.45 + headTilt;
+      // Smoothly interpolate EVERY motion channel so switching states NEVER teleports!
+      const smoothM = Math.min(1, dt * 7.5);
+      curBodyX += (tgtBodyX - curBodyX) * smoothM;
+      curBodyY += (tgtBodyY - curBodyY) * smoothM;
+      curHeadTilt += (tgtHeadTilt - curHeadTilt) * smoothM;
+      curHeadNodY += (tgtHeadNodY - curHeadNodY) * smoothM;
+      curSquash += (tgtSquash - curSquash) * smoothM;
+
+      const bodyX = curBodyX;
+      const bodyY = curBodyY;
+      const headNodY = curHeadNodY;
+      const squash = curSquash;
+      const spineBend = (p.swing * Math.PI) / 180 * 0.45 + curHeadTilt;
 
       // Deform all 28x28 mesh vertices (real Live2D multi-zone rigging!)
       for (let i = 0; i < posAttr.count; i++) {
@@ -775,7 +817,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         x *= sx;
         y = -1.0 + (y + 1.0) * sy;
 
-        // 3) Independent Wing / Ear / Antennae Flapping!
+        // 3) Independent Wing / Ear / Antennae Flapping with continuous monotonic wingPhase!
         const distFromMid = Math.abs(u - 0.5);
         const wingHorizW = smoothstep(rig.wingStartX, 0.46, distFromMid);
         const wingVertW =
@@ -783,9 +825,10 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
           (1.0 - smoothstep(rig.wingYMax - 0.04, rig.wingYMax + 0.08, v));
         const wingWeight = wingHorizW * wingVertW;
         if (wingWeight > 0.001) {
-          const flapPhase = t * wingSpeed - distFromMid * 3.8;
-          const flapY = Math.sin(flapPhase) * wingAmp * wingWeight;
-          const flapX = Math.cos(flapPhase) * wingAmp * 0.28 * wingWeight * (u >= 0.5 ? 1 : -1);
+          const flapPhase = wingPhase - distFromMid * 3.8;
+          const flapY = Math.sin(flapPhase) * curWingAmp * wingWeight;
+          const flapX =
+            Math.cos(flapPhase) * curWingAmp * 0.28 * wingWeight * (u >= 0.5 ? 1 : -1);
           y += flapY;
           x += flapX;
         }
@@ -859,15 +902,18 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const gradL = eyeGrads?.left || { top: rig.lidColor, mid: rig.lidColor, bottom: rig.lidColor };
   const gradR = eyeGrads?.right || { top: rig.lidColor, mid: rig.lidColor, bottom: rig.lidColor };
 
+  const lashColor = rig.lashColor || "#271c19";
+
   const renderSeamlessLid = (
     idPrefix: string,
     cx: number,
     cy: number,
     grad: SampledEyeGradient,
-    arcPath: string
+    arcPath: string,
+    animClass: string
   ) => (
     <div
-      className="eye-expression-patch"
+      className={`eye-expression-patch ${animClass}`}
       style={{
         left: `${cx}%`,
         top: `${cy}%`,
@@ -901,7 +947,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         <path
           d={arcPath}
           fill="none"
-          stroke="#271c19"
+          stroke={lashColor}
           strokeWidth="3.1"
           strokeLinecap="round"
         />
@@ -1008,24 +1054,24 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
         {/* Overlay aligned 1:1 with the 2.0/2.44 mesh inner quad (177x177 centered inside 216x216) */}
         <div ref={faceOverlayRef} className="live2d-face-overlay">
-          {/* 1) REAL EYELID BLINK — seamless feathered skin gradient sampled right around each eye! */}
-          {isBlinking && !isDizzy && !isWinking && !isHappyEyes && (
+          {/* 1) REAL EYELID BLINK — smooth close-hold-open tween! */}
+          {isBlinking && !isDizzy && !isWinking && !isHappyEyes && !rig.skipBlinkOverlay && (
             <>
-              {renderSeamlessLid("blink-l", eyes.lx, eyes.ly, gradL, "M12 26 Q24 33 36 26")}
-              {renderSeamlessLid("blink-r", eyes.rx, eyes.ry, gradR, "M12 26 Q24 33 36 26")}
+              {renderSeamlessLid("blink-l", eyes.lx, eyes.ly, gradL, "M12 26 Q24 33 36 26", "anim-blink")}
+              {renderSeamlessLid("blink-r", eyes.rx, eyes.ry, gradR, "M12 26 Q24 33 36 26", "anim-blink")}
             </>
           )}
 
           {/* 2) PLAYFUL WINK ;) */}
-          {isWinking && !isDizzy && (
-            renderSeamlessLid("wink-r", eyes.rx, eyes.ry, gradR, "M12 27 Q24 15 36 27")
+          {isWinking && !isDizzy && !rig.skipBlinkOverlay && (
+            renderSeamlessLid("wink-r", eyes.rx, eyes.ry, gradR, "M12 27 Q24 15 36 27", "anim-wink")
           )}
 
           {/* 3) JOYFUL HAPPY EYES ^_^ */}
-          {isHappyEyes && !isDizzy && (
+          {isHappyEyes && !isDizzy && !rig.skipBlinkOverlay && (
             <>
-              {renderSeamlessLid("happy-l", eyes.lx, eyes.ly, gradL, "M12 28 Q24 14 36 28")}
-              {renderSeamlessLid("happy-r", eyes.rx, eyes.ry, gradR, "M12 28 Q24 14 36 28")}
+              {renderSeamlessLid("happy-l", eyes.lx, eyes.ly, gradL, "M12 28 Q24 14 36 28", "anim-happy")}
+              {renderSeamlessLid("happy-r", eyes.rx, eyes.ry, gradR, "M12 28 Q24 14 36 28", "anim-happy")}
             </>
           )}
 

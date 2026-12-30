@@ -14,8 +14,22 @@ pub struct EyeCoords {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LidGradientOverride {
+    pub top: String,
+    pub mid: String,
+    pub bottom: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MascotRigProfile {
     pub lid_color: String,
+    #[serde(default)]
+    pub lash_color: Option<String>,
+    #[serde(default)]
+    pub lid_gradient_override: Option<LidGradientOverride>,
+    #[serde(default)]
+    pub skip_blink_overlay: Option<bool>,
     pub wing_start_x: f32,
     pub wing_y_min: f32,
     pub wing_y_max: f32,

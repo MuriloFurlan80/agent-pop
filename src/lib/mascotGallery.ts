@@ -138,6 +138,7 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     eyeCoords: { lx: 38.5, ly: 37.5, rx: 60.5, ry: 37.5, size: 14 },
     rigProfile: {
       lidColor: "#333650",
+      lashColor: "#e4e0f7",
       wingStartX: 0.22,
       wingYMin: 0.64,
       wingYMax: 0.96,
@@ -157,6 +158,7 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     eyeCoords: { lx: 30.5, ly: 23.5, rx: 67.5, ry: 23.5, size: 20.5 },
     rigProfile: {
       lidColor: "#deb992",
+      lidGradientOverride: { top: "#e7cfb2", mid: "#dfbf95", bottom: "#d5af84" },
       wingStartX: 0.34,
       wingYMin: 0.68,
       wingYMax: 0.96,
@@ -176,6 +178,7 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     eyeCoords: { lx: 44, ly: 24, rx: 55, ry: 27, size: 8.5 },
     rigProfile: {
       lidColor: "#fed74a",
+      skipBlinkOverlay: true,
       wingStartX: 0.20,
       wingYMin: 0.48,
       wingYMax: 0.90,

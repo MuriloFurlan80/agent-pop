@@ -429,6 +429,37 @@ textarea {
   z-index: 6;
 }
 
+.eye-expression-patch.anim-blink {
+  animation: smoothBlink 0.26s ease-in-out forwards;
+}
+
+.eye-expression-patch.anim-wink {
+  animation: smoothWink 0.78s ease-in-out forwards;
+}
+
+.eye-expression-patch.anim-happy {
+  animation: smoothFadeIn 0.22s ease-out forwards;
+}
+
+@keyframes smoothBlink {
+  0% { opacity: 0; transform: translate(-50%, -50%) scaleY(0.2); }
+  32% { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
+  66% { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleY(0.2); }
+}
+
+@keyframes smoothWink {
+  0% { opacity: 0; transform: translate(-50%, -50%) scaleY(0.3); }
+  18% { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
+  80% { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scaleY(0.3); }
+}
+
+@keyframes smoothFadeIn {
+  from { opacity: 0; transform: translate(-50%, -50%) scaleY(0.5); }
+  to { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
+}
+
 .eye-expr-svg {
   width: 100%;
   height: 100%;

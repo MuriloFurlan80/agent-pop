@@ -47,6 +47,12 @@ export interface EyeCoords {
 export interface MascotRigProfile {
   /** Exact eyelid skin/fur color for native blinking & winking */
   lidColor: string;
+  /** Optional lash stroke color (e.g. light lavender for dark-furred Luna) */
+  lashColor?: string;
+  /** Optional fixed smooth gradient override when surrounding skin has deep socket shadows (e.g. Pou) */
+  lidGradientOverride?: { top: string; mid: string; bottom: string };
+  /** Skip blinking overlay when base sprite already has closed happy eyes (e.g. Kero single) */
+  skipBlinkOverlay?: boolean;
   /** Horizontal distance from center (0..0.5) where wings/ears/antennae begin flapping */
   wingStartX: number;
   /** Vertical UV band [0=bottom, 1=top] for wing/ear/antennae flapping */
