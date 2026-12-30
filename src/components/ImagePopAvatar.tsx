@@ -69,6 +69,88 @@ const FRAG_SHADER = `
   }
 `;
 
+interface SampledEyeGradient {
+  top: string;
+  mid: string;
+  bottom: string;
+}
+
+function rgbHex(r: number, g: number, b: number): string {
+  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return "#" + [c(r), c(g), c(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Samples the real surrounding skin/fur pixels immediately ABOVE, BESIDE, and BELOW
+ * each eye directly from the mascot's normalized frame so blinking/winking eyelids
+ * match the exact 3D vinyl shading and color transitions (e.g. Patamon's orange-to-cream cheek!).
+ */
+async function sampleEyeGradientsFromFrame(
+  frameUrl: string,
+  eyes: { lx: number; ly: number; rx: number; ry: number; size: number },
+  fallback: string
+): Promise<{ left: SampledEyeGradient; right: SampledEyeGradient }> {
+  const def = { top: fallback, mid: fallback, bottom: fallback };
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("img err"));
+      el.src = frameUrl;
+    });
+    const w = img.width;
+    const h = img.height;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    if (!ctx) return { left: def, right: def };
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, w, h).data;
+
+    const sampleRing = (cxPct: number, cyPct: number, dyFactor: number, dxOffsets: number[]): string => {
+      const cx = (cxPct / 100) * w;
+      const cy = (cyPct / 100) * h;
+      const rad = (eyes.size / 100) * w * 0.5;
+      let sr = 0, sg = 0, sb = 0, cnt = 0;
+      for (const dxF of dxOffsets) {
+        for (let oy = -2; oy <= 2; oy++) {
+          for (let ox = -2; ox <= 2; ox++) {
+            const px = Math.round(cx + rad * dxF + ox);
+            const py = Math.round(cy + rad * dyFactor + oy);
+            if (px < 0 || py < 0 || px >= w || py >= h) continue;
+            const i = (py * w + px) * 4;
+            if (d[i + 3] < 200) continue; // ignore transparent background
+            // Avoid sampling dark eyelashes/outlines when looking for skin/fur color
+            const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+            if (lum < 32 && fallback !== "#333650") continue;
+            sr += d[i];
+            sg += d[i + 1];
+            sb += d[i + 2];
+            cnt++;
+          }
+        }
+      }
+      if (cnt === 0) return fallback;
+      return rgbHex(sr / cnt, sg / cnt, sb / cnt);
+    };
+
+    const buildFor = (cx: number, cy: number, side: -1 | 1): SampledEyeGradient => {
+      const top = sampleRing(cx, cy, -1.28, [-0.45, 0, 0.45]);
+      const mid = sampleRing(cx, cy, -0.15, [side * -1.35]); // bridge-of-nose side of eye
+      const bottom = sampleRing(cx, cy, 1.32, [-0.35, 0, 0.35]);
+      return { top, mid, bottom };
+    };
+
+    return {
+      left: buildFor(eyes.lx, eyes.ly, -1),
+      right: buildFor(eyes.rx, eyes.ry, 1),
+    };
+  } catch {
+    return { left: def, right: def };
+  }
+}
+
 /**
  * Live2D-Lite WebGL 28x28 Deformable Mesh Avatar Engine:
  * - Real-time vertex deformation: independent wing/ear/antennae flapping, head tilt/look-at,
@@ -96,6 +178,10 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const [isHappyEyes, setIsHappyEyes] = useState(false);
   const [isBlinking, setIsBlinking] = useState(false);
   const [liveFrameOverride, setLiveFrameOverride] = useState<string | null>(null);
+  const [eyeGrads, setEyeGrads] = useState<{
+    left: SampledEyeGradient;
+    right: SampledEyeGradient;
+  } | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const webglHostRef = useRef<HTMLDivElement | null>(null);
@@ -254,6 +340,17 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     }
     const prev = texturesRef.current;
     texturesRef.current = nextTex;
+
+    // Sample exact top/mid/bottom surrounding skin/fur colors for seamless feathered eyelids!
+    const baseFrame = frames["0,0"] || frames["single"];
+    if (baseFrame) {
+      const curEyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
+      const curRig = dna.rigProfile || resolveRigProfileForName(dna.name);
+      sampleEyeGradientsFromFrame(baseFrame, curEyes, curRig.lidColor).then(
+        setEyeGrads
+      );
+    }
+
     return () => {
       for (const t of Object.values(prev)) t.dispose();
     };
@@ -759,6 +856,58 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
   const eyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
   const rig = dna.rigProfile || resolveRigProfileForName(dna.name);
+  const gradL = eyeGrads?.left || { top: rig.lidColor, mid: rig.lidColor, bottom: rig.lidColor };
+  const gradR = eyeGrads?.right || { top: rig.lidColor, mid: rig.lidColor, bottom: rig.lidColor };
+
+  const renderSeamlessLid = (
+    idPrefix: string,
+    cx: number,
+    cy: number,
+    grad: SampledEyeGradient,
+    arcPath: string
+  ) => (
+    <div
+      className="eye-expression-patch"
+      style={{
+        left: `${cx}%`,
+        top: `${cy}%`,
+        width: `${eyes.size * 1.32}%`,
+        height: `${eyes.size * 1.32}%`,
+      }}
+    >
+      <svg viewBox="0 0 48 48" className="eye-expr-svg">
+        <defs>
+          <linearGradient id={`${idPrefix}-skin`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={grad.top} />
+            <stop offset="52%" stopColor={grad.mid} />
+            <stop offset="100%" stopColor={grad.bottom} />
+          </linearGradient>
+          <radialGradient id={`${idPrefix}-feather`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="68%" stopColor="#ffffff" stopOpacity="1" />
+            <stop offset="88%" stopColor="#ffffff" stopOpacity="0.65" />
+            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+          </radialGradient>
+          <mask id={`${idPrefix}-mask`}>
+            <rect width="48" height="48" fill={`url(#${idPrefix}-feather)`} />
+          </mask>
+        </defs>
+        <rect
+          width="48"
+          height="48"
+          fill={`url(#${idPrefix}-skin)`}
+          mask={`url(#${idPrefix}-mask)`}
+        />
+        <path
+          d={arcPath}
+          fill="none"
+          stroke="#271c19"
+          strokeWidth="3.1"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -859,64 +1008,24 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
 
         {/* Overlay aligned 1:1 with the 2.0/2.44 mesh inner quad (177x177 centered inside 216x216) */}
         <div ref={faceOverlayRef} className="live2d-face-overlay">
-          {/* 1) REAL EYELID BLINK (exact mascot fur/skin color!) */}
+          {/* 1) REAL EYELID BLINK — seamless feathered skin gradient sampled right around each eye! */}
           {isBlinking && !isDizzy && !isWinking && !isHappyEyes && (
             <>
-              <div
-                className="eye-expression-patch"
-                style={{ left: `${eyes.lx}%`, top: `${eyes.ly}%`, width: `${eyes.size * 1.08}%`, height: `${eyes.size * 1.08}%` }}
-              >
-                <svg viewBox="0 0 40 40" className="eye-expr-svg">
-                  <circle cx="20" cy="20" r="19" fill={rig.lidColor} />
-                  <path d="M7 22 Q20 29 33 22" fill="none" stroke="#1e293b" strokeWidth="3.2" strokeLinecap="round" />
-                </svg>
-              </div>
-              <div
-                className="eye-expression-patch"
-                style={{ left: `${eyes.rx}%`, top: `${eyes.ry}%`, width: `${eyes.size * 1.08}%`, height: `${eyes.size * 1.08}%` }}
-              >
-                <svg viewBox="0 0 40 40" className="eye-expr-svg">
-                  <circle cx="20" cy="20" r="19" fill={rig.lidColor} />
-                  <path d="M7 22 Q20 29 33 22" fill="none" stroke="#1e293b" strokeWidth="3.2" strokeLinecap="round" />
-                </svg>
-              </div>
+              {renderSeamlessLid("blink-l", eyes.lx, eyes.ly, gradL, "M12 26 Q24 33 36 26")}
+              {renderSeamlessLid("blink-r", eyes.rx, eyes.ry, gradR, "M12 26 Q24 33 36 26")}
             </>
           )}
 
-          {/* 2) PLAYFUL WINK ;) (right eye winks happily just like the VTuber video!) */}
+          {/* 2) PLAYFUL WINK ;) */}
           {isWinking && !isDizzy && (
-            <div
-              className="eye-expression-patch"
-              style={{ left: `${eyes.rx}%`, top: `${eyes.ry}%`, width: `${eyes.size * 1.12}%`, height: `${eyes.size * 1.12}%` }}
-            >
-              <svg viewBox="0 0 40 40" className="eye-expr-svg">
-                <circle cx="20" cy="20" r="19" fill={rig.lidColor} />
-                <path d="M7 23 Q20 11 33 23" fill="none" stroke="#1e293b" strokeWidth="3.6" strokeLinecap="round" />
-              </svg>
-            </div>
+            renderSeamlessLid("wink-r", eyes.rx, eyes.ry, gradR, "M12 27 Q24 15 36 27")
           )}
 
-          {/* 3) JOYFUL HAPPY EYES ^_^ (both eyes arched happily!) */}
+          {/* 3) JOYFUL HAPPY EYES ^_^ */}
           {isHappyEyes && !isDizzy && (
             <>
-              <div
-                className="eye-expression-patch"
-                style={{ left: `${eyes.lx}%`, top: `${eyes.ly}%`, width: `${eyes.size * 1.12}%`, height: `${eyes.size * 1.12}%` }}
-              >
-                <svg viewBox="0 0 40 40" className="eye-expr-svg">
-                  <circle cx="20" cy="20" r="19" fill={rig.lidColor} />
-                  <path d="M7 24 Q20 10 33 24" fill="none" stroke="#1e293b" strokeWidth="3.6" strokeLinecap="round" />
-                </svg>
-              </div>
-              <div
-                className="eye-expression-patch"
-                style={{ left: `${eyes.rx}%`, top: `${eyes.ry}%`, width: `${eyes.size * 1.12}%`, height: `${eyes.size * 1.12}%` }}
-              >
-                <svg viewBox="0 0 40 40" className="eye-expr-svg">
-                  <circle cx="20" cy="20" r="19" fill={rig.lidColor} />
-                  <path d="M7 24 Q20 10 33 24" fill="none" stroke="#1e293b" strokeWidth="3.6" strokeLinecap="round" />
-                </svg>
-              </div>
+              {renderSeamlessLid("happy-l", eyes.lx, eyes.ly, gradL, "M12 28 Q24 14 36 28")}
+              {renderSeamlessLid("happy-r", eyes.rx, eyes.ry, gradR, "M12 28 Q24 14 36 28")}
             </>
           )}
 
