@@ -3,12 +3,14 @@ import * as THREE from "three";
 import {
   AvatarDNA,
   AvatarState,
+  EyeCoords,
   ExpressionTestKind,
   ImageSpriteLayout,
   MascotRigProfile,
   MotionProfile,
 } from "../types";
 import { processGemPopImage } from "../lib/gemPopProcessor";
+import { buildBakedEyeFrames } from "../lib/eyelidInpainter";
 import { resolveEyeCoordsForName, resolveRigProfileForName } from "../lib/mascotGallery";
 
 interface ImagePopAvatarProps {
@@ -55,6 +57,7 @@ const VERT_SHADER = `
   }
 `;
 
+// Exact 1:1 sRGB texture crossfade (textures use NoColorSpace so WebGL never double-darkens!)
 const FRAG_SHADER = `
   uniform sampler2D uTexA;
   uniform sampler2D uTexB;
@@ -69,96 +72,85 @@ const FRAG_SHADER = `
   }
 `;
 
-interface SampledEyeGradient {
-  top: string;
-  mid: string;
-  bottom: string;
-}
-
-function rgbHex(r: number, g: number, b: number): string {
-  const c = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return "#" + [c(r), c(g), c(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+interface DeformParams {
+  breath: number;
+  squash: number;
+  wingPhase: number;
+  wingAmp: number;
+  spineBend: number;
+  headShiftX: number;
+  headNodY: number;
+  bodyX: number;
+  bodyY: number;
+  rig: MascotRigProfile;
 }
 
 /**
- * Samples the real surrounding skin/fur pixels immediately ABOVE, BESIDE, and BELOW
- * each eye directly from the mascot's normalized frame so blinking/winking eyelids
- * match the exact 3D vinyl shading and color transitions (e.g. Patamon's orange-to-cream cheek!).
+ * Shared exact Live2D vertex deformation function used by BOTH the 28x28 WebGL mesh
+ * AND the dizzy spiral eye projection so dizzy spirals (@_@) stay 100% locked to the eyes!
  */
-async function sampleEyeGradientsFromFrame(
-  frameUrl: string,
-  eyes: { lx: number; ly: number; rx: number; ry: number; size: number },
-  fallback: string
-): Promise<{ left: SampledEyeGradient; right: SampledEyeGradient }> {
-  const def = { top: fallback, mid: fallback, bottom: fallback };
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("img err"));
-      el.src = frameUrl;
-    });
-    const w = img.width;
-    const h = img.height;
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d");
-    if (!ctx) return { left: def, right: def };
-    ctx.drawImage(img, 0, 0);
-    const d = ctx.getImageData(0, 0, w, h).data;
+function deformMeshPoint(
+  u: number,
+  v: number,
+  p: DeformParams
+): [number, number] {
+  const rx = (u - 0.5) * 2.0;
+  const ry = (v - 0.5) * 2.0;
+  const { rig } = p;
 
-    const sampleRing = (cxPct: number, cyPct: number, dyFactor: number, dxOffsets: number[]): string => {
-      const cx = (cxPct / 100) * w;
-      const cy = (cyPct / 100) * h;
-      const rad = (eyes.size / 100) * w * 0.5;
-      let sr = 0, sg = 0, sb = 0, cnt = 0;
-      for (const dxF of dxOffsets) {
-        for (let oy = -2; oy <= 2; oy++) {
-          for (let ox = -2; ox <= 2; ox++) {
-            const px = Math.round(cx + rad * dxF + ox);
-            const py = Math.round(cy + rad * dyFactor + oy);
-            if (px < 0 || py < 0 || px >= w || py >= h) continue;
-            const i = (py * w + px) * 4;
-            if (d[i + 3] < 200) continue; // ignore transparent background
-            // Avoid sampling dark eyelashes/outlines when looking for skin/fur color
-            const lum = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
-            if (lum < 32 && fallback !== "#333650") continue;
-            sr += d[i];
-            sg += d[i + 1];
-            sb += d[i + 2];
-            cnt++;
-          }
-        }
-      }
-      if (cnt === 0) return fallback;
-      return rgbHex(sr / cnt, sg / cnt, sb / cnt);
-    };
+  // 1) Organic chest breathing
+  const chestV = Math.exp(-Math.pow((v - 0.36) / 0.22, 2));
+  let x = rx * (1.0 + p.breath * 0.022 * chestV);
+  let y = ry;
 
-    const buildFor = (cx: number, cy: number, side: -1 | 1): SampledEyeGradient => {
-      const top = sampleRing(cx, cy, -1.28, [-0.45, 0, 0.45]);
-      const mid = sampleRing(cx, cy, -0.15, [side * -1.35]); // bridge-of-nose side of eye
-      const bottom = sampleRing(cx, cy, 1.32, [-0.35, 0, 0.35]);
-      return { top, mid, bottom };
-    };
+  // 2) Elastic squash & stretch anchored at feet (ry = -1)
+  x *= 1.0 - p.squash * 0.72;
+  y = -1.0 + (y + 1.0) * (1.0 + p.squash);
 
-    return {
-      left: buildFor(eyes.lx, eyes.ly, -1),
-      right: buildFor(eyes.rx, eyes.ry, 1),
-    };
-  } catch {
-    return { left: def, right: def };
+  // 3) Independent Wing / Ear / Antennae Flapping
+  const distFromMid = Math.abs(u - 0.5);
+  const wingHorizW = smoothstep(rig.wingStartX, 0.46, distFromMid);
+  const wingVertW =
+    smoothstep(rig.wingYMin - 0.08, rig.wingYMin + 0.06, v) *
+    (1.0 - smoothstep(rig.wingYMax - 0.04, rig.wingYMax + 0.08, v));
+  const wingWeight = wingHorizW * wingVertW;
+  if (wingWeight > 0.001) {
+    const flapPhase = p.wingPhase - distFromMid * 3.8;
+    y += Math.sin(flapPhase) * p.wingAmp * wingWeight;
+    x +=
+      Math.cos(flapPhase) *
+      p.wingAmp *
+      0.28 *
+      wingWeight *
+      (u >= 0.5 ? 1 : -1);
   }
+
+  // 4) Independent Head Tilt & Look-At Parallax around neckY
+  const headW = smoothstep(rig.neckY - 0.1, rig.neckY + 0.16, v);
+  if (headW > 0.001) {
+    const pivotY = -1.0 + rig.neckY * 2.0;
+    const dx = x;
+    const dy = y - pivotY;
+    const ang = -p.spineBend * headW;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    x = dx * ca - dy * sa + p.headShiftX * headW;
+    y = pivotY + dx * sa + dy * ca + p.headNodY * headW;
+  } else {
+    x += p.spineBend * 0.18 * v;
+  }
+
+  return [x + p.bodyX, y + p.bodyY];
 }
 
 /**
  * Live2D-Lite WebGL 28x28 Deformable Mesh Avatar Engine:
  * - Real-time vertex deformation: independent wing/ear/antennae flapping, head tilt/look-at,
- *   organic chest breathing, and spine-curved anime jelly spring physics!
- * - GPU crossfade shader between 2x2 expression sprites (zero flicker!)
- * - Native calibrated facial overlays: real eyelid blinking (in mascot's exact skin/fur color),
- *   playful wink ;), joyful happy eyes ^_^, and spinning dizzy spirals @_@ synced to head motion!
- * - Floating golden/aura sparkle particles (VTuber vibe!)
+ *   organic chest breathing, and spine-curved anime jelly spring physics.
+ * - Baked pixel-inpainted skin textures ("blink", "wink", "happy") rendered directly inside
+ *   the SAME WebGL deformable mesh — 100% exact skin color & zero misalignment!
+ * - Smoothstep GPU crossfade shader with adaptive speeds (fast crisp blinks, silky pose morphs).
+ * - Exact vertex-projected spinning anime dizzy spiral eyes (@_@).
  */
 export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   dna,
@@ -178,14 +170,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const [isHappyEyes, setIsHappyEyes] = useState(false);
   const [isBlinking, setIsBlinking] = useState(false);
   const [liveFrameOverride, setLiveFrameOverride] = useState<string | null>(null);
-  const [eyeGrads, setEyeGrads] = useState<{
-    left: SampledEyeGradient;
-    right: SampledEyeGradient;
-  } | null>(null);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const webglHostRef = useRef<HTMLDivElement | null>(null);
-  const faceOverlayRef = useRef<HTMLDivElement | null>(null);
+  const dizzyLeftRef = useRef<HTMLDivElement | null>(null);
+  const dizzyRightRef = useRef<HTMLDivElement | null>(null);
   const auraRef = useRef<HTMLDivElement | null>(null);
   const waveRef = useRef<HTMLDivElement | null>(null);
 
@@ -193,9 +182,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const micRef = useRef<number>(micLevel);
   const profileRef = useRef<MotionProfile>(dna.motionProfile || "winged");
   const rigRef = useRef<MascotRigProfile>(dna.rigProfile || resolveRigProfileForName(dna.name));
+  const eyesRef = useRef<EyeCoords>(dna.eyeCoords || resolveEyeCoordsForName(dna.name));
   const dizzyRef = useRef<boolean>(false);
   const happyEyesRef = useRef<boolean>(false);
   const winkRef = useRef<boolean>(false);
+  const liveOverrideRef = useRef<string | null>(null);
   const onDizzyRef = useRef(onDizzyTrigger);
   const onDragReqRef = useRef(onRequestWindowDrag);
 
@@ -203,9 +194,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   micRef.current = micLevel;
   profileRef.current = dna.motionProfile || "winged";
   rigRef.current = dna.rigProfile || resolveRigProfileForName(dna.name);
+  eyesRef.current = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
   dizzyRef.current = isDizzy;
   happyEyesRef.current = isHappyEyes;
   winkRef.current = isWinking;
+  liveOverrideRef.current = liveFrameOverride;
   onDizzyRef.current = onDizzyTrigger;
   onDragReqRef.current = onRequestWindowDrag;
 
@@ -230,15 +223,18 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     lastHoverMoveAt: 0,
     isDraggingWindow: false,
     dragStartedAt: 0,
-    lastWinX: typeof window !== "undefined" ? window.screenX : 0,
-    lastWinY: typeof window !== "undefined" ? window.screenY : 0,
   });
 
   const dragDizzyTimerRef = useRef<number | null>(null);
   const dizzyClearTimerRef = useRef<number | null>(null);
+  const winkClearTimerRef = useRef<number | null>(null);
+  const happyClearTimerRef = useRef<number | null>(null);
 
   const triggerDizzy = () => {
     phys.current.hoverMoveSeconds = 0;
+    setIsBlinking(false);
+    setIsWinking(false);
+    setIsHappyEyes(false);
     if (!dizzyRef.current) {
       dizzyRef.current = true;
       setIsDizzy(true);
@@ -246,28 +242,32 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       phys.current.swingVel += (Math.random() > 0.5 ? 1 : -1) * 145;
       onDizzyRef.current?.();
     }
-    if (dizzyClearTimerRef.current) {
-      window.clearTimeout(dizzyClearTimerRef.current);
-    }
+    if (dizzyClearTimerRef.current) window.clearTimeout(dizzyClearTimerRef.current);
     dizzyClearTimerRef.current = window.setTimeout(() => {
       dizzyRef.current = false;
       setIsDizzy(false);
     }, 3400);
   };
 
-  const triggerWink = (durationMs = 750) => {
+  const triggerWink = (durationMs = 820) => {
     if (dizzyRef.current) return;
+    setIsBlinking(false);
+    setIsHappyEyes(false);
     setIsWinking(true);
-    phys.current.swingVel += 55;
-    phys.current.jellyVel += 1.4;
-    window.setTimeout(() => setIsWinking(false), durationMs);
+    phys.current.swingVel += 45;
+    phys.current.jellyVel += 1.2;
+    if (winkClearTimerRef.current) window.clearTimeout(winkClearTimerRef.current);
+    winkClearTimerRef.current = window.setTimeout(() => setIsWinking(false), durationMs);
   };
 
   const triggerHappyEyes = (durationMs = 2200) => {
     if (dizzyRef.current) return;
+    setIsBlinking(false);
+    setIsWinking(false);
     setIsHappyEyes(true);
-    phys.current.jellyVel += 2.6;
-    window.setTimeout(() => setIsHappyEyes(false), durationMs);
+    phys.current.jellyVel += 2.2;
+    if (happyClearTimerRef.current) window.clearTimeout(happyClearTimerRef.current);
+    happyClearTimerRef.current = window.setTimeout(() => setIsHappyEyes(false), durationMs);
   };
 
   // External preview trigger from SettingsModal (Wink / Happy Eyes / Dizzy)
@@ -301,8 +301,20 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   const removeBg = dna.removeSolidBg ?? true;
   const threshold = dna.bgThreshold ?? 38;
 
-  // Slice & normalize uploaded/gallery image into clean transparent frames
+  // Immediately clear transient facial states whenever switching mascot so eyes NEVER start glitched!
   useEffect(() => {
+    setIsBlinking(false);
+    setIsWinking(false);
+    setIsHappyEyes(false);
+    setIsDizzy(false);
+    setLiveFrameOverride(null);
+    dizzyRef.current = false;
+    winkRef.current = false;
+    happyEyesRef.current = false;
+    if (winkClearTimerRef.current) window.clearTimeout(winkClearTimerRef.current);
+    if (happyClearTimerRef.current) window.clearTimeout(happyClearTimerRef.current);
+    if (dizzyClearTimerRef.current) window.clearTimeout(dizzyClearTimerRef.current);
+
     const src = dna.referenceImageDataUrl;
     if (!src) {
       setFrames({});
@@ -314,50 +326,48 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       removeSolidBg: removeBg,
       bgThreshold: threshold,
     })
-      .then((res) => {
+      .then(async (res) => {
+        if (cancelled) return;
+        const curEyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
+        const curRig = dna.rigProfile || resolveRigProfileForName(dna.name);
+        const baseFrame = res.frames["0,0"] || res.frames["single"];
+        const allFrames: Record<string, string> = { ...res.frames };
+
+        // Bake 100% skin-inpainted blink / wink / happy textures directly from the mascot's base frame!
+        if (baseFrame && !curRig.skipBlinkOverlay) {
+          const baked = await buildBakedEyeFrames(baseFrame, curEyes, curRig);
+          if (baked && !cancelled) {
+            allFrames["blink"] = baked.blink;
+            allFrames["wink"] = baked.wink;
+            allFrames["happy"] = baked.happy;
+          }
+        }
+
         if (cancelled) return;
         setResolvedLayout(res.detectedLayout);
-        setFrames(res.frames);
+        setFrames(allFrames);
         onProcessed?.(res);
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [dna.referenceImageDataUrl, layoutMode, removeBg, threshold]);
+  }, [dna.referenceImageDataUrl, dna.name, layoutMode, removeBg, threshold]);
 
-  // Load processed PNG frames into WebGL textures
+  // Upload processed + baked PNG frames into WebGL textures (1:1 sRGB with NoColorSpace!)
   useEffect(() => {
     const loader = new THREE.TextureLoader();
     const nextTex: Record<string, THREE.Texture> = {};
-    const entries = Object.entries(frames);
-    for (const [k, url] of entries) {
+    for (const [k, url] of Object.entries(frames)) {
       const tex = loader.load(url);
-      tex.colorSpace = THREE.SRGBColorSpace;
+      // NoColorSpace preserves exact PNG sRGB bytes directly in ShaderMaterial (no linear darkening!)
+      tex.colorSpace = THREE.NoColorSpace;
       tex.minFilter = THREE.LinearFilter;
       tex.magFilter = THREE.LinearFilter;
       nextTex[k] = tex;
     }
     const prev = texturesRef.current;
     texturesRef.current = nextTex;
-
-    // Sample exact top/mid/bottom surrounding skin/fur colors for seamless feathered eyelids!
-    const baseFrame = frames["0,0"] || frames["single"];
-    if (baseFrame) {
-      const curEyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
-      const curRig = dna.rigProfile || resolveRigProfileForName(dna.name);
-      if (curRig.lidGradientOverride) {
-        setEyeGrads({
-          left: curRig.lidGradientOverride,
-          right: curRig.lidGradientOverride,
-        });
-      } else {
-        sampleEyeGradientsFromFrame(baseFrame, curEyes, curRig.lidColor).then(
-          setEyeGrads
-        );
-      }
-    }
-
     return () => {
       for (const t of Object.values(prev)) t.dispose();
     };
@@ -373,11 +383,10 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     if (state === "speaking") {
       let toggle = true;
       setLiveFrameOverride("1,1");
-      // Smoother conversational cadence (290ms) so GPU crossfade blends organically
       const id = window.setInterval(() => {
         toggle = !toggle;
         setLiveFrameOverride(toggle ? "1,1" : "1,0");
-      }, 290);
+      }, 320);
       return () => {
         window.clearInterval(id);
         setLiveFrameOverride(null);
@@ -394,7 +403,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         } else {
           setLiveFrameOverride("1,0");
         }
-      }, 360);
+      }, 380);
       return () => {
         window.clearInterval(id);
         setLiveFrameOverride(null);
@@ -406,22 +415,22 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       let timerA: number;
       let timerB: number;
       const scheduleFidget = () => {
-        const delay = 5200 + Math.random() * 4800;
+        const delay = 5600 + Math.random() * 4800;
         timerA = window.setTimeout(() => {
           if (cancelled || dizzyRef.current) return;
-          if (Math.random() < 0.5) {
-            // Smooth playful anime wink ;) on straight-facing pose
-            triggerWink(780);
+          if (Math.random() < 0.55) {
+            // Playful baked-skin anime wink ;) right on straight 0,0!
+            triggerWink(820);
             scheduleFidget();
           } else {
-            // Gentle curious look into 1,0 with long smooth crossfade
+            // Gentle curious glance into 1,0 with silky 420ms GPU crossfade
             setLiveFrameOverride("1,0");
             timerB = window.setTimeout(() => {
               if (!cancelled) {
                 setLiveFrameOverride(null);
                 scheduleFidget();
               }
-            }, 1900);
+            }, 2000);
           }
         }, delay);
       };
@@ -437,10 +446,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     setLiveFrameOverride(null);
   }, [state, resolvedLayout]);
 
-  // Natural rhythmic eyelid blinking — ONLY triggers when cleanly settled on straight "0,0" pose (zero snap!)
-  const liveOverrideRef = useRef<string | null>(null);
-  liveOverrideRef.current = liveFrameOverride;
-
+  // Natural rhythmic eyelid blinking — ONLY triggers when cleanly settled on straight "0,0" pose!
   useEffect(() => {
     let cancelled = false;
     let t1: number;
@@ -463,7 +469,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
               setIsBlinking(false);
               scheduleBlink();
             }
-          }, 260);
+          }, 210);
         } else {
           scheduleBlink();
         }
@@ -510,29 +516,35 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     };
   }, []);
 
-  // Impulse bounce on state change + happy eyes when celebrating!
+  // Subtle physical bounce on state changes (no forced happyEyes override on 2x2 sheets!)
   useEffect(() => {
     const p = phys.current;
     if (state === "happy") {
-      p.jellyVel += 2.8;
-      p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 75;
-      triggerHappyEyes(2000);
+      p.jellyVel += 2.6;
+      p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 65;
     } else if (state === "listening") {
-      p.jellyVel += 2.2;
+      p.jellyVel += 2.0;
     } else if (state === "speaking") {
-      p.jellyVel += 1.6;
+      p.jellyVel += 1.4;
     } else if (state === "thinking" || state === "executing") {
-      p.swingVel += 55;
+      p.swingVel += 45;
     }
   }, [state]);
 
-  // Compute desired active sprite key (never snap mid-pose just to blink!)
+  // Compute desired active sprite key — baked eye textures take clean priority on 0,0!
   const isGrid = resolvedLayout === "grid-2x2";
   const [qx, qy] = quadrantForState(state);
-  const activeKey = isGrid
-    ? isDizzy
-      ? "0,0"
-      : liveFrameOverride || `${qx},${qy}`
+  const baseKey = isGrid ? "0,0" : "single";
+  const activeKey = isDizzy
+    ? baseKey
+    : isHappyEyes && frames["happy"]
+    ? "happy"
+    : isWinking && frames["wink"]
+    ? "wink"
+    : isBlinking && frames["blink"]
+    ? "blink"
+    : isGrid
+    ? liveFrameOverride || `${qx},${qy}`
     : "single";
   desiredKeyRef.current = activeKey;
 
@@ -542,9 +554,16 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     if (!host) return;
 
     const SIZE = 216;
+    const CAM_HALF = 1.22;
     const scene = new THREE.Scene();
-    // Orthographic camera framed slightly wider (-1.22..1.22) so wing flaps & spine bends never clip!
-    const camera = new THREE.OrthographicCamera(-1.22, 1.22, 1.22, -1.22, 0.1, 10);
+    const camera = new THREE.OrthographicCamera(
+      -CAM_HALF,
+      CAM_HALF,
+      CAM_HALF,
+      -CAM_HALF,
+      0.1,
+      10
+    );
     camera.position.z = 2;
 
     const renderer = new THREE.WebGLRenderer({
@@ -558,17 +577,10 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     host.innerHTML = "";
     host.appendChild(renderer.domElement);
 
-    // 28x28 subdivided mesh for buttery-smooth Live2D vertex deformation!
     const SEG = 28;
     const geo = new THREE.PlaneGeometry(2.0, 2.0, SEG, SEG);
     const posAttr = geo.attributes.position as THREE.BufferAttribute;
     const uvAttr = geo.attributes.uv as THREE.BufferAttribute;
-    const restX = new Float32Array(posAttr.count);
-    const restY = new Float32Array(posAttr.count);
-    for (let i = 0; i < posAttr.count; i++) {
-      restX[i] = posAttr.getX(i);
-      restY[i] = posAttr.getY(i);
-    }
 
     const emptyTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
     emptyTex.needsUpdate = true;
@@ -589,8 +601,11 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     scene.add(mesh);
 
     let currentTexKey = "";
+    let lastTexMapRef = texturesRef.current;
     let mixVal = 1.0;
-    // Continuous smoothed animation accumulators (eliminates ALL phase jumps & abrupt transitions!)
+    let mixRate = 2.4;
+
+    // Continuous smoothed animation accumulators (zero phase jumps!)
     let wingPhase = 0;
     let curWingSpeed = 4.6;
     let curWingAmp = 0.06;
@@ -669,26 +684,43 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       const mic = micRef.current;
       const profile = profileRef.current;
       const rig = rigRef.current;
+      const eyes = eyesRef.current;
 
-      // Smoothstep GPU crossfade (~420ms silky blend instead of abrupt 140ms jump!)
+      // Adaptive GPU crossfade: crisp blink (105ms), snappy wink/happy (150ms), silky pose morph (420ms)!
       const wantKey = desiredKeyRef.current;
       const texMap = texturesRef.current;
       const targetTex = texMap[wantKey] || texMap["0,0"] || texMap["single"];
-      if (targetTex && wantKey !== currentTexKey) {
+
+      if (texMap !== lastTexMapRef) {
+        // Mascot switched -> snap cleanly to new mascot's 0,0 texture without blending old mascot!
+        lastTexMapRef = texMap;
+        if (targetTex) {
+          mat.uniforms.uTexA.value = targetTex;
+          mat.uniforms.uTexB.value = targetTex;
+          mat.uniforms.uMix.value = 1.0;
+          mixVal = 1.0;
+          currentTexKey = wantKey;
+        }
+      } else if (targetTex && wantKey !== currentTexKey) {
+        const isBlinkEdge = wantKey === "blink" || currentTexKey === "blink";
+        const isExprEdge =
+          dizzyRef.current ||
+          wantKey === "wink" ||
+          currentTexKey === "wink" ||
+          wantKey === "happy" ||
+          currentTexKey === "happy";
+        mixRate = isBlinkEdge ? 9.5 : isExprEdge ? 7.5 : 2.4;
+
         mat.uniforms.uTexA.value =
           mat.uniforms.uTexB.value === emptyTex ? targetTex : mat.uniforms.uTexB.value;
         mat.uniforms.uTexB.value = targetTex;
         mixVal = 0.0;
-        currentTexKey = wantKey;
-      } else if (targetTex && mat.uniforms.uTexB.value !== targetTex) {
-        mat.uniforms.uTexA.value = targetTex;
-        mat.uniforms.uTexB.value = targetTex;
-        mixVal = 1.0;
+        mat.uniforms.uMix.value = 0.0;
         currentTexKey = wantKey;
       }
+
       if (mixVal < 1.0) {
-        mixVal = Math.min(1.0, mixVal + dt * 2.4);
-        // Cubic smoothstep ease-in-out!
+        mixVal = Math.min(1.0, mixVal + dt * mixRate);
         mat.uniforms.uMix.value = mixVal * mixVal * (3.0 - 2.0 * mixVal);
       }
 
@@ -711,7 +743,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         p.hoverMoveSeconds = Math.max(0, p.hoverMoveSeconds - dt * 1.8);
       }
 
-      // Target Live2D parameters by species & state — smoothly lerped + monotonic phase integration!
+      // Continuous monotonic wingPhase & smoothed channels
       const breath = Math.sin(t * 2.3);
       const targetWingSpeed =
         st === "speaking" || st === "happy"
@@ -784,7 +816,6 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         tgtSquash += Math.sin(t * 11.0) * 0.05;
       }
 
-      // Smoothly interpolate EVERY motion channel so switching states NEVER teleports!
       const smoothM = Math.min(1, dt * 7.5);
       curBodyX += (tgtBodyX - curBodyX) * smoothM;
       curBodyY += (tgtBodyY - curBodyY) * smoothM;
@@ -792,79 +823,42 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
       curHeadNodY += (tgtHeadNodY - curHeadNodY) * smoothM;
       curSquash += (tgtSquash - curSquash) * smoothM;
 
-      const bodyX = curBodyX;
-      const bodyY = curBodyY;
-      const headNodY = curHeadNodY;
-      const squash = curSquash;
-      const spineBend = (p.swing * Math.PI) / 180 * 0.45 + curHeadTilt;
+      const deformParams: DeformParams = {
+        breath,
+        squash: curSquash,
+        wingPhase,
+        wingAmp: curWingAmp,
+        spineBend: ((p.swing * Math.PI) / 180) * 0.45 + curHeadTilt,
+        headShiftX,
+        headNodY: curHeadNodY,
+        bodyX: curBodyX,
+        bodyY: curBodyY,
+        rig,
+      };
 
-      // Deform all 28x28 mesh vertices (real Live2D multi-zone rigging!)
+      // Deform all 28x28 mesh vertices
       for (let i = 0; i < posAttr.count; i++) {
-        const rx = restX[i];
-        const ry = restY[i];
-        const u = uvAttr.getX(i); // 0 = left, 1 = right
-        const v = uvAttr.getY(i); // 0 = bottom (feet), 1 = top (head)
-
-        // 1) Organic chest breathing (subtle horizontal expansion around torso center)
-        const chestV = Math.exp(-Math.pow((v - 0.36) / 0.22, 2));
-        const chestExpand = 1.0 + breath * 0.022 * chestV;
-        let x = rx * chestExpand;
-        let y = ry;
-
-        // 2) Elastic squash & stretch anchored at feet (ry = -1)
-        const sx = 1.0 - squash * 0.72;
-        const sy = 1.0 + squash;
-        x *= sx;
-        y = -1.0 + (y + 1.0) * sy;
-
-        // 3) Independent Wing / Ear / Antennae Flapping with continuous monotonic wingPhase!
-        const distFromMid = Math.abs(u - 0.5);
-        const wingHorizW = smoothstep(rig.wingStartX, 0.46, distFromMid);
-        const wingVertW =
-          smoothstep(rig.wingYMin - 0.08, rig.wingYMin + 0.06, v) *
-          (1.0 - smoothstep(rig.wingYMax - 0.04, rig.wingYMax + 0.08, v));
-        const wingWeight = wingHorizW * wingVertW;
-        if (wingWeight > 0.001) {
-          const flapPhase = wingPhase - distFromMid * 3.8;
-          const flapY = Math.sin(flapPhase) * curWingAmp * wingWeight;
-          const flapX =
-            Math.cos(flapPhase) * curWingAmp * 0.28 * wingWeight * (u >= 0.5 ? 1 : -1);
-          y += flapY;
-          x += flapX;
-        }
-
-        // 4) Independent Head Tilt & Look-At Parallax (smoothly blended above neckY)
-        const headW = smoothstep(rig.neckY - 0.1, rig.neckY + 0.16, v);
-        if (headW > 0.001) {
-          const pivotY = -1.0 + rig.neckY * 2.0;
-          const dx = x;
-          const dy = y - pivotY;
-          const ang = -spineBend * headW;
-          const ca = Math.cos(ang);
-          const sa = Math.sin(ang);
-          x = dx * ca - dy * sa + headShiftX * headW;
-          y = pivotY + dx * sa + dy * ca + headNodY * headW;
-        } else {
-          // Slight grounded spine sway below neck
-          x += spineBend * 0.18 * v;
-        }
-
-        posAttr.setXYZ(i, x + bodyX, y + bodyY, 0);
+        const [x, y] = deformMeshPoint(uvAttr.getX(i), uvAttr.getY(i), deformParams);
+        posAttr.setXYZ(i, x, y, 0);
       }
       posAttr.needsUpdate = true;
 
       renderer.render(scene, camera);
 
-      // Sync the facial overlay (blinking eyelids, wink ;), happy ^_^, dizzy @_@) to EXACT deformed head transform!
-      if (faceOverlayRef.current) {
-        // Mesh spans 2.0 units inside 2.44 camera frustum -> 1 mesh unit = (SIZE / 2.44) px
-        const unitPx = SIZE / 2.44;
-        const headOffsetX = (bodyX + headShiftX) * unitPx;
-        const headOffsetY = -(bodyY + headNodY + squash * 0.35) * unitPx;
-        const rotDeg = (spineBend * 180) / Math.PI;
-        faceOverlayRef.current.style.transform =
-          `translate3d(${headOffsetX.toFixed(2)}px, ${headOffsetY.toFixed(2)}px, 0) ` +
-          `rotate(${rotDeg.toFixed(2)}deg) scale(${(1 - squash * 0.55).toFixed(3)}, ${(1 + squash * 0.7).toFixed(3)})`;
+      // Project dizzy spiral eyes through the EXACT same deformMeshPoint() function -> ZERO drift!
+      if (dizzyRef.current && dizzyLeftRef.current && dizzyRightRef.current) {
+        const project = (pctX: number, pctY: number): [number, number] => {
+          const [wx, wy] = deformMeshPoint(pctX / 100, 1 - pctY / 100, deformParams);
+          const px = ((wx + CAM_HALF) / (2 * CAM_HALF)) * SIZE;
+          const py = ((CAM_HALF - wy) / (2 * CAM_HALF)) * SIZE;
+          return [px, py];
+        };
+        const [lxPx, lyPx] = project(eyes.lx, eyes.ly);
+        const [rxPx, ryPx] = project(eyes.rx, eyes.ry);
+        dizzyLeftRef.current.style.left = `${lxPx.toFixed(1)}px`;
+        dizzyLeftRef.current.style.top = `${lyPx.toFixed(1)}px`;
+        dizzyRightRef.current.style.left = `${rxPx.toFixed(1)}px`;
+        dizzyRightRef.current.style.top = `${ryPx.toFixed(1)}px`;
       }
 
       if (auraRef.current) {
@@ -898,62 +892,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
   }, []);
 
   const eyes = dna.eyeCoords || resolveEyeCoordsForName(dna.name);
-  const rig = dna.rigProfile || resolveRigProfileForName(dna.name);
-  const gradL = eyeGrads?.left || { top: rig.lidColor, mid: rig.lidColor, bottom: rig.lidColor };
-  const gradR = eyeGrads?.right || { top: rig.lidColor, mid: rig.lidColor, bottom: rig.lidColor };
-
-  const lashColor = rig.lashColor || "#271c19";
-
-  const renderSeamlessLid = (
-    idPrefix: string,
-    cx: number,
-    cy: number,
-    grad: SampledEyeGradient,
-    arcPath: string,
-    animClass: string
-  ) => (
-    <div
-      className={`eye-expression-patch ${animClass}`}
-      style={{
-        left: `${cx}%`,
-        top: `${cy}%`,
-        width: `${eyes.size * 1.32}%`,
-        height: `${eyes.size * 1.32}%`,
-      }}
-    >
-      <svg viewBox="0 0 48 48" className="eye-expr-svg">
-        <defs>
-          <linearGradient id={`${idPrefix}-skin`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={grad.top} />
-            <stop offset="52%" stopColor={grad.mid} />
-            <stop offset="100%" stopColor={grad.bottom} />
-          </linearGradient>
-          <radialGradient id={`${idPrefix}-feather`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="#ffffff" stopOpacity="1" />
-            <stop offset="68%" stopColor="#ffffff" stopOpacity="1" />
-            <stop offset="88%" stopColor="#ffffff" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
-          </radialGradient>
-          <mask id={`${idPrefix}-mask`}>
-            <rect width="48" height="48" fill={`url(#${idPrefix}-feather)`} />
-          </mask>
-        </defs>
-        <rect
-          width="48"
-          height="48"
-          fill={`url(#${idPrefix}-skin)`}
-          mask={`url(#${idPrefix}-mask)`}
-        />
-        <path
-          d={arcPath}
-          fill="none"
-          stroke={lashColor}
-          strokeWidth="3.1"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
+  const dizzyPxSize = Math.round(((eyes.size / 100) * 177));
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
@@ -965,9 +904,7 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
     p.jellyVel -= 2.8;
     p.swingVel += (Math.random() > 0.5 ? 1 : -1) * 75;
 
-    if (dragDizzyTimerRef.current) {
-      window.clearTimeout(dragDizzyTimerRef.current);
-    }
+    if (dragDizzyTimerRef.current) window.clearTimeout(dragDizzyTimerRef.current);
     dragDizzyTimerRef.current = window.setTimeout(() => {
       if (phys.current.isDraggingWindow) {
         triggerDizzy();
@@ -1048,69 +985,46 @@ export const ImagePopAvatar: React.FC<ImagePopAvatarProps> = ({
         </div>
       )}
 
-      {/* WebGL Deformable Mesh + Head-Synced Facial Expression Overlays */}
+      {/* WebGL Deformable Mesh + Exact Vertex-Projected Dizzy Spiral Eyes */}
       <div className="live2d-stage-box">
         <div ref={webglHostRef} className="live2d-webgl-host" />
 
-        {/* Overlay aligned 1:1 with the 2.0/2.44 mesh inner quad (177x177 centered inside 216x216) */}
-        <div ref={faceOverlayRef} className="live2d-face-overlay">
-          {/* 1) REAL EYELID BLINK — smooth close-hold-open tween! */}
-          {isBlinking && !isDizzy && !isWinking && !isHappyEyes && !rig.skipBlinkOverlay && (
-            <>
-              {renderSeamlessLid("blink-l", eyes.lx, eyes.ly, gradL, "M12 26 Q24 33 36 26", "anim-blink")}
-              {renderSeamlessLid("blink-r", eyes.rx, eyes.ry, gradR, "M12 26 Q24 33 36 26", "anim-blink")}
-            </>
-          )}
-
-          {/* 2) PLAYFUL WINK ;) */}
-          {isWinking && !isDizzy && !rig.skipBlinkOverlay && (
-            renderSeamlessLid("wink-r", eyes.rx, eyes.ry, gradR, "M12 27 Q24 15 36 27", "anim-wink")
-          )}
-
-          {/* 3) JOYFUL HAPPY EYES ^_^ */}
-          {isHappyEyes && !isDizzy && !rig.skipBlinkOverlay && (
-            <>
-              {renderSeamlessLid("happy-l", eyes.lx, eyes.ly, gradL, "M12 28 Q24 14 36 28", "anim-happy")}
-              {renderSeamlessLid("happy-r", eyes.rx, eyes.ry, gradR, "M12 28 Q24 14 36 28", "anim-happy")}
-            </>
-          )}
-
-          {/* 4) SPINNING ANIME SPIRAL EYES (@_@) when dizzy! */}
-          {isDizzy && (
-            <>
-              <div
-                className="dizzy-eye-overlay"
-                style={{ left: `${eyes.lx}%`, top: `${eyes.ly}%`, width: `${eyes.size}%`, height: `${eyes.size}%` }}
-              >
-                <svg viewBox="0 0 40 40" className="dizzy-eye-svg spin-cw">
-                  <circle cx="20" cy="20" r="18.5" fill="#ffffff" stroke="#1e293b" strokeWidth="2.4" />
-                  <path
-                    d="M20 20 m0 -1.5 a1.5 1.5 0 1 1 0 3 a4.5 4.5 0 1 1 0 -9 a8 8 0 1 1 0 16 a11.5 11.5 0 1 1 0 -23 a14.5 14.5 0 1 1 0 28"
-                    fill="none"
-                    stroke="#0f172a"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-              <div
-                className="dizzy-eye-overlay"
-                style={{ left: `${eyes.rx}%`, top: `${eyes.ry}%`, width: `${eyes.size}%`, height: `${eyes.size}%` }}
-              >
-                <svg viewBox="0 0 40 40" className="dizzy-eye-svg spin-ccw">
-                  <circle cx="20" cy="20" r="18.5" fill="#ffffff" stroke="#1e293b" strokeWidth="2.4" />
-                  <path
-                    d="M20 20 m0 -1.5 a1.5 1.5 0 1 1 0 3 a4.5 4.5 0 1 1 0 -9 a8 8 0 1 1 0 16 a11.5 11.5 0 1 1 0 -23 a14.5 14.5 0 1 1 0 28"
-                    fill="none"
-                    stroke="#0f172a"
-                    strokeWidth="2.6"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </div>
-            </>
-          )}
-        </div>
+        {isDizzy && (
+          <>
+            <div
+              ref={dizzyLeftRef}
+              className="dizzy-eye-overlay"
+              style={{ width: `${dizzyPxSize}px`, height: `${dizzyPxSize}px` }}
+            >
+              <svg viewBox="0 0 40 40" className="dizzy-eye-svg spin-cw">
+                <circle cx="20" cy="20" r="18.5" fill="#ffffff" stroke="#1e293b" strokeWidth="2.4" />
+                <path
+                  d="M20 20 m0 -1.5 a1.5 1.5 0 1 1 0 3 a4.5 4.5 0 1 1 0 -9 a8 8 0 1 1 0 16 a11.5 11.5 0 1 1 0 -23 a14.5 14.5 0 1 1 0 28"
+                  fill="none"
+                  stroke="#0f172a"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+            <div
+              ref={dizzyRightRef}
+              className="dizzy-eye-overlay"
+              style={{ width: `${dizzyPxSize}px`, height: `${dizzyPxSize}px` }}
+            >
+              <svg viewBox="0 0 40 40" className="dizzy-eye-svg spin-ccw">
+                <circle cx="20" cy="20" r="18.5" fill="#ffffff" stroke="#1e293b" strokeWidth="2.4" />
+                <path
+                  d="M20 20 m0 -1.5 a1.5 1.5 0 1 1 0 3 a4.5 4.5 0 1 1 0 -9 a8 8 0 1 1 0 16 a11.5 11.5 0 1 1 0 -23 a14.5 14.5 0 1 1 0 28"
+                  fill="none"
+                  stroke="#0f172a"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

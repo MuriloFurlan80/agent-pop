@@ -42,16 +42,22 @@ export interface EyeCoords {
   rx: number;
   ry: number;
   size: number;
+  /** Exact horizontal eye coverage percentage (for wide/almond eyes like Impmon/Pou) */
+  w?: number;
+  /** Exact vertical eye coverage percentage (for tall oval eyes like Calumon/Wormmon/Kero) */
+  h?: number;
 }
 
 export interface MascotRigProfile {
-  /** Exact eyelid skin/fur color for native blinking & winking */
+  /** Fallback eyelid skin/fur color */
   lidColor: string;
   /** Optional lash stroke color (e.g. light lavender for dark-furred Luna) */
   lashColor?: string;
-  /** Optional fixed smooth gradient override when surrounding skin has deep socket shadows (e.g. Pou) */
-  lidGradientOverride?: { top: string; mid: string; bottom: string };
-  /** Skip blinking overlay when base sprite already has closed happy eyes (e.g. Kero single) */
+  /** True when mascot fur is dark (e.g. Luna) so dark skin pixels are kept during inpainting */
+  isDarkFur?: boolean;
+  /** True when eye sits inside a dark shadowed socket (e.g. Pou) */
+  skipDarkSocket?: boolean;
+  /** Skip blinking overlay when base sprite already has closed happy eyes */
   skipBlinkOverlay?: boolean;
   /** Horizontal distance from center (0..0.5) where wings/ears/antennae begin flapping */
   wingStartX: number;

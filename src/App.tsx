@@ -33,7 +33,7 @@ import {
   ImageSpriteLayout,
 } from "./types";
 import { DEFAULT_CONFIG, PROVIDER_DEFAULTS } from "./lib/avatarPresets";
-import { BuiltinMascot } from "./lib/mascotGallery";
+import { BuiltinMascot, findBuiltinMascotByName } from "./lib/mascotGallery";
 import { GemPopFormat, buildUniversalGemPopPrompt } from "./lib/gemPopPrompt";
 import { prepareImageAndExtractLocalDNA } from "./lib/photoExtractor";
 import {
@@ -170,6 +170,9 @@ export function App() {
               ? "Indros"
               : rawName;
 
+          // Always refresh calibrated eyeCoords & rigProfile for built-in mascots so stale config.json values never cause eye bugs!
+          const matchedBuiltin = findBuiltinMascotByName(migratedName);
+
           setConfig({
             ...DEFAULT_CONFIG,
             ...loaded,
@@ -185,6 +188,14 @@ export function App() {
               ...DEFAULT_CONFIG.avatar,
               ...loaded.avatar,
               name: migratedName,
+              ...(matchedBuiltin
+                ? {
+                    eyeCoords: matchedBuiltin.eyeCoords,
+                    rigProfile: matchedBuiltin.rigProfile,
+                    bgThreshold: matchedBuiltin.bgThreshold ?? loaded.avatar?.bgThreshold ?? 38,
+                    motionProfile: matchedBuiltin.motionProfile,
+                  }
+                : {}),
             },
           });
         } else {
@@ -649,9 +660,9 @@ export function App() {
           summary: `${mascot.name} — ${mascot.subtitle}`,
         },
       }));
-      setAvatarState("happy");
-      showBubble(`${mascot.name} ativado! (${mascot.subtitle}) ✨`, 4000);
-      setTimeout(() => setAvatarState("idle"), 2400);
+      // Start cleanly in idle (0,0) so switching mascots never triggers misaligned 1,1 + happyEyes!
+      setAvatarState("idle");
+      showBubble(`${mascot.name} ativado! (${mascot.subtitle}) ✨`, 3600);
     } catch (err) {
       showBubble(`Erro ao carregar ${mascot.name}: ${String(err)}`, 4500);
     }

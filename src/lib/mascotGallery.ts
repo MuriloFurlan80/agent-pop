@@ -21,9 +21,10 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/patamon-2x2.png",
     layout: "grid-2x2",
     motionProfile: "winged",
-    eyeCoords: { lx: 39, ly: 45.5, rx: 60.5, ry: 45.5, size: 12 },
+    eyeCoords: { lx: 38.0, ly: 45.8, rx: 61.5, ry: 45.8, size: 11.4, w: 12.4, h: 11.6 },
     rigProfile: {
       lidColor: "#ee9336",
+      lashColor: "#2d1c14",
       wingStartX: 0.21,
       wingYMin: 0.36,
       wingYMax: 0.96,
@@ -40,9 +41,10 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/blue-dragon-2x2.png",
     layout: "grid-2x2",
     motionProfile: "biped",
-    eyeCoords: { lx: 48.5, ly: 35, rx: 67, ry: 34.5, size: 11 },
+    eyeCoords: { lx: 48.0, ly: 35.4, rx: 66.4, ry: 35.4, size: 11.5, w: 12.6, h: 12.6 },
     rigProfile: {
       lidColor: "#3378c8",
+      lashColor: "#142448",
       wingStartX: 0.23,
       wingYMin: 0.25,
       wingYMax: 0.68,
@@ -59,11 +61,12 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/wormmon-2x2.png",
     layout: "grid-2x2",
     motionProfile: "quadruped",
-    eyeCoords: { lx: 38.5, ly: 48, rx: 61, ry: 48, size: 12.5 },
+    eyeCoords: { lx: 37.8, ly: 48.2, rx: 61.8, ry: 48.2, size: 12.5, w: 12.8, h: 14.6 },
     rigProfile: {
       lidColor: "#9cc24d",
+      lashColor: "#203014",
       wingStartX: 0.19,
-      wingYMin: 0.60,
+      wingYMin: 0.6,
       wingYMax: 0.98,
       wingFlapAmp: 0.075,
       neckY: 0.38,
@@ -78,10 +81,11 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/calumon-2x2.png",
     layout: "grid-2x2",
     motionProfile: "winged",
-    eyeCoords: { lx: 40, ly: 56, rx: 60, ry: 56, size: 12.5 },
+    eyeCoords: { lx: 39.0, ly: 55.0, rx: 60.5, ry: 55.0, size: 13.0, w: 12.8, h: 16.0 },
     rigProfile: {
       lidColor: "#f3f4f6",
-      wingStartX: 0.20,
+      lashColor: "#37343e",
+      wingStartX: 0.2,
       wingYMin: 0.34,
       wingYMax: 0.92,
       wingFlapAmp: 0.09,
@@ -97,9 +101,10 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/impmon-2x2.png",
     layout: "grid-2x2",
     motionProfile: "biped",
-    eyeCoords: { lx: 37, ly: 36, rx: 60, ry: 36, size: 13 },
+    eyeCoords: { lx: 38.2, ly: 35.8, rx: 61.8, ry: 35.8, size: 13.0, w: 16.4, h: 12.6 },
     rigProfile: {
       lidColor: "#f5f5f7",
+      lashColor: "#241a30",
       wingStartX: 0.22,
       wingYMin: 0.62,
       wingYMax: 0.96,
@@ -116,9 +121,10 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/baby-dragon-2x2.png",
     layout: "grid-2x2",
     motionProfile: "winged",
-    eyeCoords: { lx: 39, ly: 35, rx: 61, ry: 35, size: 12 },
+    eyeCoords: { lx: 38.0, ly: 34.2, rx: 61.5, ry: 34.2, size: 12.2, w: 12.6, h: 13.8 },
     rigProfile: {
       lidColor: "#997cc4",
+      lashColor: "#2c1e40",
       wingStartX: 0.24,
       wingYMin: 0.26,
       wingYMax: 0.68,
@@ -135,10 +141,11 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/luna-2x2.png",
     layout: "grid-2x2",
     motionProfile: "quadruped",
-    eyeCoords: { lx: 38.5, ly: 37.5, rx: 60.5, ry: 37.5, size: 14 },
+    eyeCoords: { lx: 38.5, ly: 37.5, rx: 60.5, ry: 37.5, size: 14.0, w: 14.4, h: 16.0 },
     rigProfile: {
       lidColor: "#333650",
       lashColor: "#e4e0f7",
+      isDarkFur: true,
       wingStartX: 0.22,
       wingYMin: 0.64,
       wingYMax: 0.96,
@@ -155,10 +162,11 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
     assetUrl: "/mascots/pou-2x2.png",
     layout: "grid-2x2",
     motionProfile: "bouncy",
-    eyeCoords: { lx: 30.5, ly: 23.5, rx: 67.5, ry: 23.5, size: 20.5 },
+    eyeCoords: { lx: 30.5, ly: 24.0, rx: 67.5, ry: 24.0, size: 19.5, w: 23.2, h: 18.2 },
     rigProfile: {
       lidColor: "#deb992",
-      lidGradientOverride: { top: "#e7cfb2", mid: "#dfbf95", bottom: "#d5af84" },
+      lashColor: "#423022",
+      skipDarkSocket: true,
       wingStartX: 0.34,
       wingYMin: 0.68,
       wingYMax: 0.96,
@@ -171,34 +179,37 @@ export const BUILTIN_MASCOTS: BuiltinMascot[] = [
   {
     id: "kero",
     name: "Kero-chan",
-    subtitle: "Alado Live2D • 1 pose",
-    assetUrl: "/mascots/kero-single.png",
-    layout: "single",
+    subtitle: "2×2 • Alado Live2D (4 poses)",
+    assetUrl: "/mascots/kero-2x2.png",
+    layout: "grid-2x2",
     motionProfile: "winged",
-    eyeCoords: { lx: 44, ly: 24, rx: 55, ry: 27, size: 8.5 },
+    eyeCoords: { lx: 35.5, ly: 38.5, rx: 63.0, ry: 38.5, size: 14.5, w: 15.0, h: 17.8 },
     rigProfile: {
-      lidColor: "#fed74a",
-      skipBlinkOverlay: true,
-      wingStartX: 0.20,
-      wingYMin: 0.48,
-      wingYMax: 0.90,
-      wingFlapAmp: 0.085,
-      neckY: 0.56,
+      lidColor: "#f7c95c",
+      lashColor: "#442816",
+      wingStartX: 0.2,
+      wingYMin: 0.34,
+      wingYMax: 0.66,
+      wingFlapAmp: 0.088,
+      neckY: 0.48,
     },
     auraColor: "#facc15",
-    bgThreshold: 38,
+    bgThreshold: 14,
   },
 ];
 
-export function resolveEyeCoordsForName(name?: string): EyeCoords {
+export function findBuiltinMascotByName(name?: string): BuiltinMascot | undefined {
   const lower = (name || "").trim().toLowerCase();
-  const match = BUILTIN_MASCOTS.find((m) => m.name.toLowerCase() === lower);
-  return match?.eyeCoords || { lx: 39, ly: 42, rx: 61, ry: 42, size: 12 };
+  return BUILTIN_MASCOTS.find((m) => m.name.toLowerCase() === lower);
+}
+
+export function resolveEyeCoordsForName(name?: string): EyeCoords {
+  const match = findBuiltinMascotByName(name);
+  return match?.eyeCoords || { lx: 39, ly: 42, rx: 61, ry: 42, size: 12, w: 13, h: 13 };
 }
 
 export function resolveRigProfileForName(name?: string): MascotRigProfile {
-  const lower = (name || "").trim().toLowerCase();
-  const match = BUILTIN_MASCOTS.find((m) => m.name.toLowerCase() === lower);
+  const match = findBuiltinMascotByName(name);
   return (
     match?.rigProfile || {
       lidColor: "#f1f5f9",
